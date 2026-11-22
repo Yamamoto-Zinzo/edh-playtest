@@ -1,0 +1,838 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <title>EDH デッキ構築 ＆ 一人回しツール</title>
+    <!-- マナシンボル用フォント (Mana Font) -->
+    <link rel="stylesheet" href="//cdn.jsdelivr.net/npm/mana-font@latest/css/mana.min.css">
+    <style>
+        :root {
+            --bg-color: #121212;
+            --panel-bg: #1e1e1e;
+            --border-color: #333;
+            --text-main: #e0e0e0;
+            --text-muted: #888;
+            --accent-color: #3498db;
+            --accent-hover: #2980b9;
+            --danger-color: #e74c3c;
+            --success-color: #2ecc71;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            font-size: 13px;
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        /* ヘッダー・タブ */
+        header {
+            background: var(--panel-bg);
+            border-bottom: 1px solid var(--border-color);
+            padding: 8px 16px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-shrink: 0;
+        }
+
+        .header-title {
+            font-size: 16px;
+            font-weight: bold;
+            color: #fff;
+        }
+
+        .tab-buttons {
+            display: flex;
+            gap: 8px;
+        }
+
+        .tab-btn {
+            background: #2a2a2a;
+            border: 1px solid var(--border-color);
+            color: var(--text-main);
+            padding: 6px 14px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: background 0.2s;
+        }
+
+        .tab-btn.active {
+            background: var(--accent-color);
+            border-color: var(--accent-color);
+            color: #fff;
+        }
+
+        .secondary-btn {
+            background: #2a2a2a;
+            border: 1px solid var(--border-color);
+            color: var(--text-main);
+            padding: 4px 8px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 11px;
+        }
+        .secondary-btn:hover {
+            background: #383838;
+        }
+
+        /* メインビューコンテナ */
+        .view-container {
+            flex: 1;
+            display: none;
+            overflow: hidden;
+        }
+
+        .view-container.active {
+            display: flex;
+        }
+
+        /* ---------------- デッキビルダー画面 ---------------- */
+        #viewBuilder {
+            display: none;
+            flex-direction: row;
+            height: 100%;
+        }
+        #viewBuilder.active {
+            display: flex;
+        }
+
+        .builder-sidebar {
+            width: 340px;
+            background: var(--panel-bg);
+            border-right: 1px solid var(--border-color);
+            display: flex;
+            flex-direction: column;
+            padding: 12px;
+            box-sizing: border-box;
+            gap: 10px;
+            flex-shrink: 0;
+            overflow-y: auto;
+        }
+
+        .deck-selector-row {
+            display: flex;
+            gap: 6px;
+            align-items: center;
+        }
+
+        select, input[type="text"], input[type="number"] {
+            background: #2a2a2a;
+            border: 1px solid var(--border-color);
+            color: #fff;
+            padding: 6px 8px;
+            border-radius: 4px;
+            font-size: 12px;
+        }
+
+        select {
+            flex: 1;
+        }
+
+        .icon-btn {
+            background: #2a2a2a;
+            border: 1px solid var(--border-color);
+            color: #fff;
+            padding: 6px 10px;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        .icon-btn:hover { background: #3a3a3a; }
+
+        .textarea-group {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            flex: 1;
+        }
+
+        .textarea-group label {
+            font-size: 11px;
+            color: var(--text-muted);
+            display: flex;
+            justify-content: space-between;
+        }
+
+        textarea {
+            width: 100%;
+            height: 160px;
+            background: #151515;
+            border: 1px solid var(--border-color);
+            color: #fff;
+            padding: 8px;
+            box-sizing: border-box;
+            font-family: monospace;
+            font-size: 12px;
+            border-radius: 4px;
+            resize: none;
+        }
+
+        .builder-main {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            background: var(--bg-color);
+            overflow: hidden;
+            padding: 12px;
+            box-sizing: border-box;
+            gap: 12px;
+        }
+
+        .deck-stats-panel {
+            background: var(--panel-bg);
+            border: 1px solid var(--border-color);
+            padding: 10px 14px;
+            border-radius: 6px;
+            display: flex;
+            gap: 16px;
+            align-items: center;
+            flex-wrap: wrap;
+            flex-shrink: 0;
+        }
+
+        .stat-badge {
+            background: #2a2a2a;
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-size: 11px;
+            cursor: pointer;
+            border: 1px solid transparent;
+        }
+        .stat-badge.active {
+            border-color: var(--accent-color);
+            background: #1a365d;
+        }
+
+        .preview-scroll-area {
+            flex: 1;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            padding-right: 4px;
+        }
+
+        .preview-section-title {
+            font-weight: bold;
+            font-size: 13px;
+            color: #fff;
+            border-bottom: 1px solid var(--border-color);
+            padding-bottom: 4px;
+            margin-bottom: 8px;
+            display: flex;
+            justify-content: space-between;
+        }
+
+        .preview-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+            gap: 8px;
+        }
+
+        .card-wrapper {
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            background: #1a1a1a;
+            border-radius: 6px;
+            padding: 4px;
+            border: 1px solid var(--border-color);
+            box-sizing: border-box;
+        }
+
+        /* デッキ構築画面のボタン：普段は非表示、ホバー時のみ表示 */
+        #viewBuilder .builder-hover-btn {
+            display: none;
+        }
+
+        #viewBuilder .card-wrapper:hover .builder-hover-btn {
+            display: block;
+        }
+
+        .card-wrapper img {
+            width: 110px;
+            height: 153px;
+            object-fit: cover;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: transform 0.15s;
+        }
+        .card-wrapper img:hover {
+            transform: scale(1.03);
+        }
+
+        .card-tags-row {
+            display: flex;
+            width: 100%;
+            justify-content: space-between;
+            align-items: center;
+            margin-top: 3px;
+            font-size: 10px;
+        }
+
+        .card-icon-badges {
+            display: flex;
+            gap: 2px;
+            flex-wrap: wrap;
+        }
+
+        .role-icon-badge {
+            background: #333;
+            padding: 1px 3px;
+            border-radius: 3px;
+            cursor: pointer;
+            font-size: 10px;
+        }
+        .role-icon-badge:hover { background: #555; }
+
+        .card-mini-actions {
+            display: flex;
+            gap: 2px;
+            margin-top: 3px;
+            width: 100%;
+        }
+
+        .mini-btn {
+            flex: 1;
+            background: #333;
+            border: none;
+            color: #fff;
+            font-size: 9px;
+            padding: 2px;
+            border-radius: 2px;
+            cursor: pointer;
+        }
+        .mini-btn:hover { background: var(--accent-color); }
+
+        /* ---------------- 一人回し（テストプレイ）画面 ---------------- */
+        #viewPlay {
+            display: none;
+            flex-direction: column;
+            height: 100%;
+        }
+        #viewPlay.active {
+            display: flex;
+        }
+
+        .play-top-bar {
+            background: var(--panel-bg);
+            border-bottom: 1px solid var(--border-color);
+            padding: 6px 12px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-shrink: 0;
+            font-size: 12px;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .turn-phases {
+            display: flex;
+            gap: 4px;
+            flex-wrap: wrap;
+            align-items: center;
+        }
+
+        .phase-badge {
+            background: #252525;
+            padding: 3px 8px;
+            border-radius: 3px;
+            cursor: pointer;
+            color: var(--text-muted);
+            border: 1px solid transparent;
+        }
+        .phase-badge.active {
+            background: #1a365d;
+            color: #fff;
+            border-color: var(--accent-color);
+        }
+
+        .play-main-layout {
+            flex: 1;
+            display: flex;
+            overflow: hidden;
+        }
+
+        .play-sidebar {
+            width: 220px;
+            background: var(--panel-bg);
+            border-right: 1px solid var(--border-color);
+            display: flex;
+            flex-direction: column;
+            padding: 10px;
+            box-sizing: border-box;
+            gap: 10px;
+            flex-shrink: 0;
+            overflow-y: auto;
+        }
+
+        .play-board-area {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            background: #161616;
+            overflow: hidden;
+            position: relative;
+        }
+
+        .battlefield-zone {
+            flex: 1;
+            padding: 10px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            overflow-y: auto;
+            box-sizing: border-box;
+        }
+
+        .battlefield-row {
+            background: rgba(255,255,255,0.02);
+            border: 1px dashed var(--border-color);
+            border-radius: 6px;
+            padding: 8px;
+            min-height: 120px;
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+            align-content: flex-start;
+        }
+
+        /* 装着カードを重ねるスタック枠 */
+        .host-stack-container {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            padding-bottom: 6px;
+        }
+
+        /* 戦場カードの操作ボタン：普段は非表示、ホバーまたは長押しアクティブ時に表示 */
+        .battlefield-card .card-mini-actions {
+            display: none;
+        }
+
+        .battlefield-card:hover .card-mini-actions,
+        .battlefield-card.actions-visible .card-mini-actions {
+            display: flex;
+        }
+
+        /* 長押しで表示中のカードを目立たせる枠線 */
+        .battlefield-card.actions-visible {
+            outline: 1px solid var(--accent-color);
+            z-index: 60 !important;
+        }
+
+        /* 重なりカードにホバーまたは長押ししたときは手前に出す */
+        .host-stack-container .attached-under-card:hover,
+        .host-stack-container .attached-under-card.actions-visible {
+            z-index: 50 !important;
+        }
+
+        .hand-zone {
+            height: 240px;
+            background: #1c1c1c;
+            border-top: 1px solid var(--border-color);
+            padding: 12px;
+            box-sizing: border-box;
+            display: flex;
+            gap: 12px;
+            overflow-x: auto;
+            align-items: center;
+            flex-shrink: 0;
+        }
+
+        /* 手札カードの操作ボタン：普段は非表示、ホバー時のみ表示 */
+        #playHandZone .card-wrapper .card-mini-actions {
+            display: none;
+        }
+
+        #playHandZone .card-wrapper:hover .card-mini-actions {
+            display: flex;
+        }
+
+        .tapped {
+            transform: rotate(90deg);
+            margin: 0 15px;
+        }
+
+        /* モーダル共通 */
+        .modal-overlay {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.8);
+            display: none;
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+            flex-direction: column;
+        }
+        .modal-overlay.show { display: flex; }
+
+        .toast-message {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            background: #2ecc71;
+            color: #000;
+            padding: 8px 16px;
+            border-radius: 4px;
+            font-weight: bold;
+            z-index: 2000;
+            opacity: 0;
+            transition: opacity 0.3s;
+            pointer-events: none;
+        }
+        .toast-message.show { opacity: 1; }
+    </style>
+</head>
+<body>
+
+    <header>
+        <div class="header-title">🛡️ EDH デッキ構築 ＆ 一人回しツール</div>
+        <div class="tab-buttons">
+            <button class="tab-btn active" id="tabBuilder">デッキ構築・一覧</button>
+            <button class="tab-btn" id="tabPlay">一人回し (テストプレイ)</button>
+        </div>
+    </header>
+
+    <!-- 1. デッキビルダー画面 -->
+    <div class="view-container active" id="viewBuilder">
+        <div class="builder-sidebar">
+            <div class="deck-selector-row">
+                <select id="deckSelector" onchange="switchSelectedDeck()"></select>
+                <button class="icon-btn" onclick="createNewDeck()" title="新規デッキ">➕</button>
+                <button class="icon-btn" onclick="renameCurrentDeck()" title="名前変更">✏️</button>
+                <button class="icon-btn" onclick="deleteCurrentDeck()" title="削除">🗑️</button>
+            </div>
+
+            <div style="display: flex; gap: 4px;">
+                <button class="secondary-btn" style="flex:1;" onclick="exportDeckFile()">💾 書き出し</button>
+                <button class="secondary-btn" style="flex:1;" onclick="document.getElementById('importFileElem').click()">📂 読込</button>
+                <input type="file" id="importFileElem" style="display:none;" accept=".txt" onchange="importDeckFile(event)">
+            </div>
+            
+            <button class="secondary-btn" style="background:#c0392b; color:#fff;" onclick="clearCardCache()">🗑️ カードキャッシュクリア</button>
+
+            <div class="textarea-group">
+                <label>
+                    <span>メインデッキ (1行目:統率者)</span>
+                    <button class="mini-btn" style="width:auto; padding:1px 6px;" onclick="copyDeckList()">コピー</button>
+                </label>
+                <textarea id="deckInput" placeholder="1 統率者名&#10;1 太陽の指輪&#10;1 平地"></textarea>
+            </div>
+
+            <div class="textarea-group" style="height: 120px;">
+                <label>
+                    <span>候補カード枠 (検証用)</span>
+                    <button class="mini-btn" style="width:auto; padding:1px 6px;" onclick="copyCandidateList()">コピー</button>
+                </label>
+                <textarea id="candidateInput" style="height:90px;" placeholder="1 思考の器"></textarea>
+            </div>
+
+            <button class="tab-btn active" id="loadDeckBtn" style="width:100%; text-align:center; padding:10px;">🔄 デッキを適用・分析する</button>
+
+            <!-- カード検索モジュール -->
+            <div style="border-top: 1px solid var(--border-color); padding-top: 8px; margin-top: 4px; display:flex; flex-direction:column; gap:4px;">
+                <label style="font-size:11px; color:var(--text-muted);">🔍 カード検索・追加</label>
+                <div style="display:flex; gap:4px;">
+                    <input type="text" id="cardSearchInput" placeholder="カード名(日本語)" style="flex:1;">
+                    <button class="icon-btn" id="searchCardBtn">検索</button>
+                </div>
+                <div id="searchResults" style="max-height: 150px; overflow-y:auto; display:flex; flex-direction:column; gap:2px;"></div>
+            </div>
+        </div>
+
+        <div class="builder-main">
+            <div class="deck-stats-panel" id="deckStatsPanel" style="display:none;">
+                <div style="font-weight:bold; color:#fff;">
+                    総枚数: <span id="totalDeckCount" style="color:var(--accent-color);">(0枚)</span>
+                </div>
+                <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                    <div class="stat-badge active" id="badge-all" onclick="filterCardType('all')">すべて <span id="statAll">0</span></div>
+                    <div class="stat-badge" id="badge-land" onclick="filterCardType('land')">土地 <span id="statLand">0</span></div>
+                    <div class="stat-badge" id="badge-creature" onclick="filterCardType('creature')">クリーチャー <span id="statCreature">0</span></div>
+                    <div class="stat-badge" id="badge-instant" onclick="filterCardType('instant')">インスタント <span id="statInstant">0</span></div>
+                    <div class="stat-badge" id="badge-sorcery" onclick="filterCardType('sorcery')">ソーサリー <span id="statSorcery">0</span></div>
+                    <div class="stat-badge" id="badge-artifact" onclick="filterCardType('artifact')">アーティファクト <span id="statArtifact">0</span></div>
+                    <div class="stat-badge" id="badge-enchantment" onclick="filterCardType('enchantment')">エンチャント <span id="statEnchantment">0</span></div>
+                    <div class="stat-badge" id="badge-planeswalker" onclick="filterCardType('planeswalker')">PW <span id="statPlaneswalker">0</span></div>
+                </div>
+            </div>
+
+            <!-- アーキタイプ・役割フィルタ -->
+            <div id="tagFilterPanel" style="display:none; background:var(--panel-bg); border:1px solid var(--border-color); padding:6px 12px; border-radius:6px; gap:6px; align-items:center; flex-wrap:wrap; font-size:11px; flex-shrink:0;">
+                <span style="color:var(--text-muted); font-weight:bold;">枠絞込:</span>
+                <span class="stat-badge tag-filter-badge active" id="tag-filter-all" onclick="filterByTag('all')">すべて</span>
+                <span class="stat-badge tag-filter-badge" id="tag-filter-land" onclick="filterByTag('land')">土地枠</span>
+                <span class="stat-badge tag-filter-badge" id="tag-filter-ramp" onclick="filterByTag('ramp')">マナ加速</span>
+                <span class="stat-badge tag-filter-badge" id="tag-filter-draw" onclick="filterByTag('draw')">ドロー</span>
+                <span class="stat-badge tag-filter-badge" id="tag-filter-removal_single" onclick="filterByTag('removal_single')">単体除去</span>
+                <span class="stat-badge tag-filter-badge" id="tag-filter-removal_board" onclick="filterByTag('removal_board')">全体除去</span>
+                <span class="stat-badge tag-filter-badge" id="tag-filter-wincon" onclick="filterByTag('wincon')">勝ち手段</span>
+                <span class="stat-badge tag-filter-badge" id="tag-filter-synergy" onclick="filterByTag('synergy')">シナジー</span>
+            </div>
+
+            <div class="preview-scroll-area" id="previewScrollArea">
+                <span class="status-text" style="padding:20px; color:var(--text-muted);">左側のテキストエリアにリストを入力し、「デッキを適用・分析する」を押してください。</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- 2. 一人回し（テストプレイ）画面 -->
+    <div class="view-container" id="viewPlay">
+        <div class="play-top-bar">
+            <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+                <button class="secondary-btn" onclick="startNewGame()">🔄 ゲームリセット</button>
+                <b id="turnDisplay" style="color:var(--accent-color);">第1ターン</b>
+                
+                <!-- 対戦相手ライフ管理エリア -->
+                <div style="background:#252525; padding:3px 8px; border-radius:4px; display:flex; align-items:center; gap:6px; border:1px solid var(--border-color);">
+                    <span style="font-size:11px; color:var(--text-muted);">相手ライフ:</span>
+                    <button class="mini-btn" style="padding:1px 5px;" onclick="adjustOpponentLife(-5)">-5</button>
+                    <button class="mini-btn" style="padding:1px 5px;" onclick="adjustOpponentLife(-1)">-1</button>
+                    <b id="opponentLifeDisplay" style="color:#e74c3c; font-size:14px; min-width:24px; text-align:center;">40</b>
+                    <button class="mini-btn" style="padding:1px 5px;" onclick="adjustOpponentLife(1)">+1</button>
+                    <button class="mini-btn" style="padding:1px 5px;" onclick="adjustOpponentLife(5)">+5</button>
+                </div>
+
+                <div class="turn-phases">
+                    <span class="phase-badge active" id="step-untap" onclick="setStep('untap')">アンタップ</span>
+                    <span class="phase-badge" id="step-upkeep" onclick="setStep('upkeep')">アップキープ</span>
+                    <span class="phase-badge" id="step-draw" onclick="setStep('draw')" title="ドロー">ドロー</span>
+                    <span class="phase-badge" id="step-main1" onclick="setStep('main1')">メイン1</span>
+                    <span class="phase-badge" id="step-combat_begin" onclick="setStep('combat_begin')">戦闘開始</span>
+                    <span class="phase-badge" id="step-combat_attacker" onclick="setStep('combat_attacker')">攻撃</span>
+                    <span class="phase-badge" id="step-combat_blocker" onclick="setStep('combat_blocker')">ブロック</span>
+                    <span class="phase-badge" id="step-combat_damage" onclick="setStep('combat_damage')">ダメージ</span>
+                    <span class="phase-badge" id="step-combat_end" onclick="setStep('combat_end')">戦闘終了</span>
+                    <span class="phase-badge" id="step-main2" onclick="setStep('main2')">メイン2</span>
+                    <span class="phase-badge" id="step-ending" onclick="setStep('ending')">終了</span>
+                    <span class="phase-badge" id="step-cleanup" onclick="setStep('cleanup')">クリーンアップ</span>  
+                    <button class="mini-btn" style="padding:2px 8px; background:var(--accent-color);" onclick="nextStep()">次へ ➡</button>
+                    <button class="mini-btn" style="padding:2px 8px; background:#e67e22;" onclick="nextTurn()">次のターンへ ⏩</button>
+                </div>
+            </div>
+            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                <button class="secondary-btn" onclick="openTokenModal()" style="border-color:#f1c40f; color:#f1c40f;">🪙 トークン生成</button>
+                <input type="number" id="peekCountInput" value="3" min="1" max="20" style="width:46px; padding:3px 6px;" title="上から見る枚数">
+                <button class="secondary-btn" onclick="openPeekModal()" style="border-color:#3498db; color:#fff;">👀 上から見る</button>
+                <button class="secondary-btn" onclick="untapAll()">⚡ 全アンタップ</button>
+                <button class="secondary-btn" onclick="drawCard()">🃏 1枚引く</button>
+                <button class="secondary-btn" onclick="openSearchModal()">📚 山札確認</button>
+            </div>
+        </div>
+
+        <div class="play-main-layout">
+            <div class="play-sidebar">
+                <div style="font-weight:bold; color:#fff; border-bottom:1px solid var(--border-color); padding-bottom:4px;">🎯 マナプール</div>
+                <div style="display:grid; grid-template-columns: repeat(2, 1fr); gap:5px; text-align:center;">
+                    <div style="background:#222; padding:5px 6px; border-radius:4px; display:flex; align-items:center; justify-content:space-between; gap:4px;">
+                        <span style="display:flex; align-items:center; gap:4px;"><i class="ms ms-w"></i><b id="manaW" onclick="editManaPrompt('w')" title="クリックして数値入力" style="cursor:pointer; min-width:14px;">0</b></span>
+                        <span style="display:flex; gap:2px;">
+                            <button class="mini-btn" style="padding:2px 5px;" onclick="adjustMana('w', -1)">-</button>
+                            <button class="mini-btn" style="padding:2px 5px; background:#2ecc71; color:#000; font-weight:bold;" onclick="adjustMana('w', 1)">+</button>
+                        </span>
+                    </div>
+                    <div style="background:#222; padding:5px 6px; border-radius:4px; display:flex; align-items:center; justify-content:space-between; gap:4px;">
+                        <span style="display:flex; align-items:center; gap:4px;"><i class="ms ms-u"></i><b id="manaU" onclick="editManaPrompt('u')" title="クリックして数値入力" style="cursor:pointer; min-width:14px;">0</b></span>
+                        <span style="display:flex; gap:2px;">
+                            <button class="mini-btn" style="padding:2px 5px;" onclick="adjustMana('u', -1)">-</button>
+                            <button class="mini-btn" style="padding:2px 5px; background:#3498db; color:#fff; font-weight:bold;" onclick="adjustMana('u', 1)">+</button>
+                        </span>
+                    </div>
+                    <div style="background:#222; padding:5px 6px; border-radius:4px; display:flex; align-items:center; justify-content:space-between; gap:4px;">
+                        <span style="display:flex; align-items:center; gap:4px;"><i class="ms ms-b"></i><b id="manaB" onclick="editManaPrompt('b')" title="クリックして数値入力" style="cursor:pointer; min-width:14px;">0</b></span>
+                        <span style="display:flex; gap:2px;">
+                            <button class="mini-btn" style="padding:2px 5px;" onclick="adjustMana('b', -1)">-</button>
+                            <button class="mini-btn" style="padding:2px 5px; background:#9b59b6; color:#fff; font-weight:bold;" onclick="adjustMana('b', 1)">+</button>
+                        </span>
+                    </div>
+                    <div style="background:#222; padding:5px 6px; border-radius:4px; display:flex; align-items:center; justify-content:space-between; gap:4px;">
+                        <span style="display:flex; align-items:center; gap:4px;"><i class="ms ms-r"></i><b id="manaR" onclick="editManaPrompt('r')" title="クリックして数値入力" style="cursor:pointer; min-width:14px;">0</b></span>
+                        <span style="display:flex; gap:2px;">
+                            <button class="mini-btn" style="padding:2px 5px;" onclick="adjustMana('r', -1)">-</button>
+                            <button class="mini-btn" style="padding:2px 5px; background:#e74c3c; color:#fff; font-weight:bold;" onclick="adjustMana('r', 1)">+</button>
+                        </span>
+                    </div>
+                    <div style="background:#222; padding:5px 6px; border-radius:4px; display:flex; align-items:center; justify-content:space-between; gap:4px;">
+                        <span style="display:flex; align-items:center; gap:4px;"><i class="ms ms-g"></i><b id="manaG" onclick="editManaPrompt('g')" title="クリックして数値入力" style="cursor:pointer; min-width:14px;">0</b></span>
+                        <span style="display:flex; gap:2px;">
+                            <button class="mini-btn" style="padding:2px 5px;" onclick="adjustMana('g', -1)">-</button>
+                            <button class="mini-btn" style="padding:2px 5px; background:#27ae60; color:#fff; font-weight:bold;" onclick="adjustMana('g', 1)">+</button>
+                        </span>
+                    </div>
+                    <div style="background:#222; padding:5px 6px; border-radius:4px; display:flex; align-items:center; justify-content:space-between; gap:4px;">
+                        <span style="display:flex; align-items:center; gap:4px;"><i class="ms ms-c"></i><b id="manaC" onclick="editManaPrompt('c')" title="クリックして数値入力" style="cursor:pointer; min-width:14px;">0</b></span>
+                        <span style="display:flex; gap:2px;">
+                            <button class="mini-btn" style="padding:2px 5px;" onclick="adjustMana('c', -1)">-</button>
+                            <button class="mini-btn" style="padding:2px 5px; background:#7f8c8d; color:#fff; font-weight:bold;" onclick="adjustMana('c', 1)">+</button>
+                        </span>
+                    </div>
+                </div>
+                <button class="secondary-btn" onclick="clearMana()" style="font-size:10px;">マナクリア</button>
+
+                <div style="font-weight:bold; color:#fff; border-bottom:1px solid var(--border-color); padding-bottom:4px; margin-top:8px;">👑 統率者税</div>
+                <div style="font-size:11px; display:flex; justify-content:space-between; align-items:center;">
+                    <span>唱えた回数: <b id="commanderTaxCount">0回</b></span>
+                    <span id="commanderTaxCost" style="color:var(--accent-color);">追加: 0マナ</span>
+                </div>
+                <div style="display:flex; gap:4px;">
+                    <button class="secondary-btn" style="flex:1;" onclick="adjustCommanderTax(1)">+2マナ</button>
+                    <button class="secondary-btn" style="flex:1;" onclick="adjustCommanderTax(-1)">-2マナ</button>
+                </div>
+
+                <div style="font-weight:bold; color:#fff; border-bottom:1px solid var(--border-color); padding-bottom:4px; margin-top:8px;">👑 統率者領域</div>
+                <div id="playCommanderZone" style="min-height:100px; display:flex; justify-content:center; align-items:center;"></div>
+
+                <div style="font-weight:bold; color:#fff; border-bottom:1px solid var(--border-color); padding-bottom:4px; margin-top:8px;">
+                    墓地 <span id="graveyardCount" style="color:var(--text-muted); font-weight:normal;">(0)</span>
+                </div>
+                <div id="playGraveyardZone" class="battlefield-row" style="min-height:90px; max-height:130px; overflow-y:auto;"></div>
+            </div>
+
+            <div class="play-board-area">
+                <div class="battlefield-zone">
+                    <div style="font-weight:bold; color:#fff; font-size:11px; display:flex; justify-content:space-between;">
+                        <span>⚔️ 戦場 (非土地・パーマネント) <span id="battlefieldCount" style="color:var(--text-muted);">(0)</span></span>
+                        <span id="playDeckCount" style="color:var(--text-muted);">山札残り: 0枚</span>
+                    </div>
+                    <div class="battlefield-row" id="battlefieldNonLand"></div>
+
+                    <div style="font-weight:bold; color:#fff; font-size:11px; margin-top:4px;">🏔️ 戦場 (土地)</div>
+                    <div class="battlefield-row" id="battlefieldLand"></div>
+                </div>
+
+                <div class="hand-zone" id="playHandZone">
+                    <span class="status-text" style="color:var(--text-muted);">ゲームが開始されていません</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- トークン生成モーダル -->
+    <div class="modal-overlay" id="tokenModal">
+        <div style="background:var(--panel-bg); border:1px solid var(--border-color); width:380px; padding:18px; border-radius:8px; display:flex; flex-direction:column; gap:12px; box-sizing:border-box;">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+                <b style="color:#fff; font-size:14px;">🪙 トークン生成</b>
+                <button class="icon-btn" onclick="closeTokenModal()">✕</button>
+            </div>
+            <div style="display:flex; flex-direction:column; gap:4px;">
+                <label style="font-size:11px; color:var(--text-muted);">トークン名（例: 宝物、2/2 ゾンビ、手掛かり）</label>
+                <input type="text" id="tokenNameInput" placeholder="トークン名を入力">
+                <div style="display:flex; gap:4px; flex-wrap:wrap; margin-top:4px;">
+                    <button class="mini-btn" style="padding:3px 6px;" onclick="setTokenPreset('宝物', false)">宝物</button>
+                    <button class="mini-btn" style="padding:3px 6px;" onclick="setTokenPreset('手掛かり', false)">手掛かり</button>
+                    <button class="mini-btn" style="padding:3px 6px;" onclick="setTokenPreset('食物', false)">食物</button>
+                    <button class="mini-btn" style="padding:3px 6px;" onclick="setTokenPreset('1/1 人間', false)">1/1 人間</button>
+                    <button class="mini-btn" style="padding:3px 6px;" onclick="setTokenPreset('2/2 ゾンビ', false)">2/2 ゾンビ</button>
+                </div>
+            </div>
+            <div style="display:flex; gap:12px; align-items:center;">
+                <label style="font-size:12px;">生成数: <input type="number" id="tokenCountInput" value="1" min="1" max="50" style="width:60px;"></label>
+                <label style="font-size:12px; display:flex; align-items:center; gap:4px; cursor:pointer;">
+                    <input type="checkbox" id="tokenIsLandInput"> 土地として戦場に出す
+                </label>
+            </div>
+            <button class="tab-btn active" style="width:100%;" onclick="createTokensToBattlefield()">戦場に生成する</button>
+        </div>
+    </div>
+
+    <!-- 装着先選択モーダル -->
+    <div class="modal-overlay" id="attachModal">
+        <div style="background:var(--panel-bg); border:1px solid var(--border-color); width:400px; max-height:75vh; border-radius:8px; display:flex; flex-direction:column; overflow:hidden; box-sizing:border-box;">
+            <div style="padding:12px; border-bottom:1px solid var(--border-color); display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                <b id="attachModalTitle" style="color:#fff; font-size:13px;">📎 装着先を選択</b>
+                <button class="icon-btn" onclick="closeAttachModal()">✕</button>
+            </div>
+            <div id="attachTargetListContainer" style="flex:1; overflow-y:auto; padding:12px; display:flex; flex-direction:column; gap:6px;"></div>
+        </div>
+    </div>
+
+    <!-- ライブラリー上部確認・操作モーダル -->
+    <div class="modal-overlay" id="peekModal">
+        <div style="background:var(--panel-bg); border:1px solid var(--border-color); width:85vw; max-height:85vh; border-radius:8px; display:flex; flex-direction:column; overflow:hidden; box-sizing:border-box;">
+            <div style="padding:12px; border-bottom:1px solid var(--border-color); display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                <div>
+                    <b style="color:#fff;">👀 ライブラリー上部操作</b>
+                    <div id="peekInfoText" style="font-size:11px; color:var(--text-muted); margin-top:2px;"></div>
+                </div>
+                <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                    <button class="secondary-btn" onclick="peekAllToTop()">残りを山札の上へ</button>
+                    <button class="secondary-btn" onclick="peekAllToBottom()">残りを山札の下へ</button>
+                    <button class="secondary-btn" onclick="peekAllShuffle()">残りを戻してシャッフル</button>
+                    <button class="secondary-btn" onclick="closePeekModal()">完了して閉じる</button>
+                </div>
+            </div>
+            <div id="peekCardGrid" style="flex:1; overflow-y:auto; padding:16px; display:grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap:12px; align-content:flex-start;"></div>
+        </div>
+    </div>
+
+    <!-- 拡大画像モーダル -->
+    <div class="modal-overlay" id="imageModal">
+        <img id="modalImg" src="" alt="Card Image" style="max-height: 80vh; border-radius: 8px; box-shadow: 0 4px 20px rgba(0,0,0,0.8);">
+        <div id="modalCaption" style="margin-top: 12px; color: #fff; font-size: 14px; font-weight: bold;"></div>
+    </div>
+
+    <!-- 山札サーチモーダル -->
+    <div class="modal-overlay" id="searchModal">
+        <div style="background:var(--panel-bg); border:1px solid var(--border-color); width:85vw; height:85vh; border-radius:8px; display:flex; flex-direction:column; overflow:hidden; box-sizing:border-box;">
+            <div style="padding:12px; border-bottom:1px solid var(--border-color); display:flex; justify-content:space-between; align-items:center;">
+                <b style="color:#fff;">📚 山札サーチ / 一覧確認 (クリックして手札や場へ)</b>
+                <button class="secondary-btn" onclick="closeSearchModal()">閉じる (シャッフル)</button>
+            </div>
+            <div id="searchCardGrid" style="flex:1; overflow-y:auto; padding:16px; display:grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap:12px; align-content:flex-start;"></div>
+        </div>
+    </div>
+
+    <!-- タグ編集モーダル -->
+    <div class="modal-overlay" id="tagModal">
+        <div style="background:var(--panel-bg); border:1px solid var(--border-color); width:400px; padding:20px; border-radius:8px; display:flex; flex-direction:column; gap:14px; box-sizing:border-box;">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+                <b id="tagModalCardName" style="color:#fff; font-size:14px;">カードのタグ編集</b>
+                <button class="icon-btn" onclick="closeTagModal()">✕</button>
+            </div>
+            <div style="font-size:11px; color:var(--text-muted);">アーキタイプ枠 (複数選択可):</div>
+            <div id="roleModalOptions" style="display:grid; grid-template-columns: repeat(2, 1fr); gap:6px;"></div>
+            <div style="font-size:11px; color:var(--text-muted); margin-top:4px;">マナソース (土地やマナ加速用):</div>
+            <div id="manaSourceModalOptions" style="display:grid; grid-template-columns: repeat(3, 1fr); gap:6px;"></div>
+            <button class="tab-btn active" style="margin-top:10px; width:100%;" onclick="closeTagModal()">完了</button>
+        </div>
+    </div>
+
+    <!-- スワップモーダル -->
+    <div class="modal-overlay" id="swapModal">
+        <div style="background:var(--panel-bg); border:1px solid var(--border-color); width:450px; max-height:80vh; border-radius:8px; display:flex; flex-direction:column; overflow:hidden; box-sizing:border-box;">
+            <div style="padding:12px; border-bottom:1px solid var(--border-color); display:flex; justify-content:space-between; align-items:center;">
+                <b style="color:#fff;">🔄 メインデッキのカードと入れ替え</b>
+                <button class="icon-btn" onclick="closeSwapModal()">✕</button>
+            </div>
+            <div style="padding:12px; font-size:11px; color:var(--text-muted);">入れ替えたいメインデッキのカードを選択してください:</div>
+            <div id="swapCardListContainer" style="flex:1; overflow-y:auto; padding:0 12px 12px 12px; display:flex; flex-direction:column; gap:6px;"></div>
+        </div>
+    </div>
+
+    <!-- 画像選択・変更用モーダル -->
+    <div id="imageAssignModal" class="modal-overlay" style="display: none;">
+        <div class="modal-content" style="background: #1e1e1e; padding: 20px; border-radius: 8px; max-width: 600px; width: 90%; max-height: 80vh; overflow-y: auto; color: #fff;">
+            <h3 id="imageAssignModalTitle" style="margin-top: 0; margin-bottom: 15px; font-size: 16px; border-bottom: 1px solid #444; padding-bottom: 8px;">カード画像の選択</h3>
+            <div id="imageAssignResults" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 10px;"></div>
+            <div style="text-align: right; margin-top: 15px;">
+                <button class="secondary-btn" onclick="closeImageAssignModal()" style="padding: 6px 14px; background: #444; color: #fff; border: none; border-radius: 4px; cursor: pointer;">閉じる</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="toast-message" id="toastMessage">通知メッセージ</div>
+
+    <!-- 外部スクリプト読み込み -->
+    <script src="app.js"></script>
+</body>
+</html>

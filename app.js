@@ -1,0 +1,2865 @@
+let decksData = {};
+let currentDeckId = '';
+
+let masterCommander = null;
+let masterDeck = [];
+let candidateDeck = [];
+let currentFilterType = 'all';
+let currentTagFilter = 'all';
+let editingCardUid = null;
+let currentCandidateToSwap = null;
+let attachingSourceUid = null;
+
+let library = [];
+let hand = [];
+let battlefield = [];
+let graveyard = [];
+let commanderInZone = true;
+let draggedCardUid = null;
+
+// ライブラリー上部操作用の一時保持配列
+let topPeekCards = [];
+
+let manaPool = { w: 0, u: 0, b: 0, r: 0, g: 0, c: 0 };
+let commanderCastCount = 0;
+let opponentLife = 40;
+
+let turnNumber = 1;
+const stepsOrder = [
+    'untap', 'upkeep', 'draw', 
+    'main1', 
+    'combat_begin', 'combat_attacker', 'combat_blocker', 'combat_damage', 'combat_end', 
+    'main2', 
+    'ending', 'cleanup'
+];
+let currentStepIndex = 0;
+
+function nextTurn() {
+    currentStepIndex = 0;
+    turnNumber++;
+    updateTurnDisplay();
+    showToast("第" + turnNumber + "ターンに進みました");
+}
+
+const archetypeConfig = {
+    land: { label: '土地', min: 36, max: 38 },
+    ramp: { label: 'マナ加速', min: 10, max: 14 },
+    draw: { label: 'ドロー', min: 10, max: 14 },
+    removal_single: { label: '単体除去', min: 6, max: 8 },
+    removal_board: { label: '全体除去', min: 2, max: 4 },
+    wincon: { label: '勝ち手段', min: 2, max: 6 },
+    synergy: { label: 'シナジー枠', min: 10, max: 30 }
+};
+
+const roleMeta = {
+    land: { label: '土地', icon: '<i class="ms ms-land"></i>' },
+    ramp: { label: 'マナ加速', icon: '<i class="ms ms-ability-duels-haste"></i>' },
+    draw: { label: 'ドロー', icon: '<i class="ms ms-ability-duels-copy"></i>' },
+    removal_single: { label: '単体除去', icon: '<i class="ms ms-ability-duels-battle-cry"></i>' },
+    removal_board: { label: '全体除去', icon: '<i class="ms ms-ability-duels-fear"></i>' },
+    wincon: { label: '勝ち手段', icon: '<i class="ms ms-ability-duels-rally"></i>' },
+    synergy: { label: 'シナジー', icon: '<i class="ms ms-ability-duels-dfc"></i>' }
+};
+
+const manaSourceMeta = {
+    source_w: { label: '白マナソース', icon: '<i class="ms ms-w"></i>' },
+    source_u: { label: '青マナソース', icon: '<i class="ms ms-u"></i>' },
+    source_b: { label: '黒マナソース', icon: '<i class="ms ms-b"></i>' },
+    source_r: { label: '赤マナソース', icon: '<i class="ms ms-r"></i>' },
+    source_g: { label: '緑マナソース', icon: '<i class="ms ms-g"></i>' }
+};
+
+const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+const CARD_CACHE_KEY = 'edh_card_data_cache_v1';
+
+function getCardCache() {
+    try {
+        const saved = localStorage.getItem(CARD_CACHE_KEY);
+        return saved ? JSON.parse(saved) : {};
+    } catch (e) {
+        return {};
+    }
+}
+
+function saveCardCache(cache) {
+    try {
+        localStorage.setItem(CARD_CACHE_KEY, JSON.stringify(cache));
+    } catch (e) {}
+}
+
+function clearCardCache() {
+    if (confirm("保存されているカードデータのキャッシュをクリアしてもよろしいですか？\n（次回の読み込み時に最新データを再度取得します）")) {
+        localStorage.removeItem(CARD_CACHE_KEY);
+        showToast("カードデータのキャッシュをクリアしました！");
+        loadDeckData();
+    }
+}
+
+function extractFacesFromScryfall(cardData) {
+    if (!cardData || typeof cardData !== 'object') {
+        return { frontImageUrl: '', backFace: null };
+    }
+    if (Array.isArray(cardData.card_faces) && cardData.card_faces.length >= 2) {
+        const f0 = cardData.card_faces[0] || {};
+        const f1 = cardData.card_faces[1] || {};
+        const frontImg = (f0.image_uris && (f0.image_uris.normal || f0.image_uris.small)) ||
+                         (cardData.image_uris && (cardData.image_uris.normal || cardData.image_uris.small)) || '';
+        const backImg = (f1.image_uris && (f1.image_uris.normal || f1.image_uris.small)) || '';
+        const backName = f1.printed_name || f1.name || '';
+        if (backImg || backName) {
+            return {
+                frontImageUrl: frontImg,
+                backFace: {
+                    name: backName || '裏面',
+                    imageUrl: backImg,
+                    typeLine: f1.type_line || ''
+                }
+            };
+        }
+        return { frontImageUrl: frontImg, backFace: null };
+    }
+
+    const singleImg = (cardData.image_uris && (cardData.image_uris.normal || cardData.image_uris.small)) ||
+                      (cardData.card_faces && cardData.card_faces[0] && cardData.card_faces[0].image_uris && (cardData.card_faces[0].image_uris.normal || cardData.card_faces[0].image_uris.small)) || '';
+    return { frontImageUrl: singleImg, backFace: null };
+}
+
+function createSafeCardObject(rawCard, defaultName = "不明なカード") {
+    if (!rawCard || typeof rawCard !== 'object') {
+        rawCard = { name: defaultName };
+    }
+    let backFace = null;
+    if (rawCard.backFace && typeof rawCard.backFace === 'object' && (rawCard.backFace.imageUrl || rawCard.backFace.name)) {
+        backFace = {
+            name: rawCard.backFace.name || '裏面',
+            imageUrl: rawCard.backFace.imageUrl || '',
+            typeLine: rawCard.backFace.typeLine || ''
+        };
+    }
+
+    let card = {
+        uid: rawCard.uid || ('card_' + Math.random().toString(36).substr(2, 9)),
+        name: rawCard.name || defaultName,
+        imageUrl: rawCard.imageUrl || '',
+        backFace: backFace,
+        isFlipped: !!rawCard.isFlipped,
+        typeLine: rawCard.typeLine || 'Other',
+        oracleText: rawCard.oracleText || '',
+        manaCost: rawCard.manaCost || '',
+        cmc: typeof rawCard.cmc === 'number' ? rawCard.cmc : 0,
+        isLand: !!rawCard.isLand,
+        isCommander: !!rawCard.isCommander,
+        isToken: !!rawCard.isToken,
+        counters: typeof rawCard.counters === 'number' ? Math.max(0, rawCard.counters) : 0,
+        attachedToUid: rawCard.attachedToUid ? String(rawCard.attachedToUid) : null,
+        tapped: !!rawCard.tapped,
+        roles: null,
+        manaSources: []
+    };
+
+    if (Array.isArray(rawCard.roles) && rawCard.roles.length > 0) {
+        card.roles = [...rawCard.roles];
+    } else {
+        card.roles = inferDefaultRoles(card);
+    }
+
+    if (!card.roles || !Array.isArray(card.roles) || card.roles.length === 0) {
+        card.roles = ['synergy'];
+    }
+
+    if (Array.isArray(rawCard.manaSources)) {
+        card.manaSources = [...rawCard.manaSources];
+    } else if (!card.isLand && !card.isToken) {
+        card.manaSources = inferDefaultManaSources(card);
+    } else {
+        card.manaSources = [];
+    }
+    return card;
+}
+
+function getDisplayCardFace(safeCard) {
+    if (safeCard && safeCard.isFlipped && safeCard.backFace) {
+        return {
+            name: safeCard.backFace.name || safeCard.name,
+            imageUrl: safeCard.backFace.imageUrl || safeCard.imageUrl
+        };
+    }
+    return {
+        name: safeCard ? safeCard.name : '',
+        imageUrl: safeCard ? safeCard.imageUrl : ''
+    };
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+    initDecksStorage();
+
+    const tabBuilder = document.getElementById('tabBuilder');
+    const tabPlay = document.getElementById('tabPlay');
+    if (tabBuilder) tabBuilder.addEventListener('click', () => switchTab('builder'));
+    if (tabPlay) tabPlay.addEventListener('click', () => switchTab('play'));
+
+    const loadDeckBtn = document.getElementById('loadDeckBtn');
+    if (loadDeckBtn) loadDeckBtn.addEventListener('click', loadDeckData);
+
+    const searchCardBtn = document.getElementById('searchCardBtn');
+    if (searchCardBtn) searchCardBtn.addEventListener('click', searchCards);
+
+    const cardSearchInput = document.getElementById('cardSearchInput');
+    if (cardSearchInput) {
+        cardSearchInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') searchCards();
+        });
+    }
+
+    const imageModal = document.getElementById('imageModal');
+    if (imageModal) imageModal.addEventListener('click', closeModal);
+
+    const swapModal = document.getElementById('swapModal');
+    if (swapModal) {
+        swapModal.addEventListener('click', (e) => {
+            if (e.target === swapModal) closeSwapModal();
+        });
+    }
+
+    const imageAssignModal = document.getElementById('imageAssignModal');
+    if (imageAssignModal) {
+        imageAssignModal.addEventListener('click', (e) => {
+            if (e.target === imageAssignModal) closeImageAssignModal();
+        });
+    }
+
+    const tokenModal = document.getElementById('tokenModal');
+    if (tokenModal) {
+        tokenModal.addEventListener('click', (e) => {
+            if (e.target === tokenModal) closeTokenModal();
+        });
+    }
+
+    const peekModal = document.getElementById('peekModal');
+    if (peekModal) {
+        peekModal.addEventListener('click', (e) => {
+            if (e.target === peekModal) closePeekModal();
+        });
+    }
+
+    const attachModal = document.getElementById('attachModal');
+    if (attachModal) {
+        attachModal.addEventListener('click', (e) => {
+            if (e.target === attachModal) closeAttachModal();
+        });
+    }
+
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+            closeModal();
+            closeSearchModal();
+            closeTagModal();
+            closeSwapModal();
+            closeImageAssignModal();
+            closeTokenModal();
+            closePeekModal();
+            closeAttachModal();
+        }
+    });
+
+    if (document.getElementById('playGraveyardZone')) setupDropZone(document.getElementById('playGraveyardZone'), (e) => dropToZone(e, 'graveyard'));
+    if (document.getElementById('playHandZone')) setupDropZone(document.getElementById('playHandZone'), (e) => dropToZone(e, 'hand'));
+    if (document.getElementById('battlefieldNonLand')) setupDropZone(document.getElementById('battlefieldNonLand'), (e) => dropToBattlefieldRow(e, false));
+    if (document.getElementById('battlefieldLand')) setupDropZone(document.getElementById('battlefieldLand'), (e) => dropToBattlefieldRow(e, true));
+});
+
+function initDecksStorage() {
+    const saved = localStorage.getItem('edh_decks_data');
+    if (saved) {
+        try { decksData = JSON.parse(saved); } catch (e) { decksData = {}; }
+    }
+
+    if (Object.keys(decksData).length === 0) {
+        decksData = {
+            "deck_default": {
+                name: "サンプルデッキ",
+                list: "1 統率者の名前\n1 太陽の指輪\n1 平地",
+                candidate: "1 思考の器"
+            }
+        };
+    }
+
+    for (let id in decksData) {
+        if (decksData[id].candidate === undefined) {
+            decksData[id].candidate = "";
+        }
+    }
+
+    const ids = Object.keys(decksData);
+    currentDeckId = ids[0];
+    updateDeckSelectorOptions();
+    loadCurrentDeckIntoTextarea();
+}
+
+function saveDecksToStorage() {
+    const deckInput = document.getElementById('deckInput');
+    const candidateInput = document.getElementById('candidateInput');
+    if (currentDeckId && decksData[currentDeckId]) {
+        if (deckInput) decksData[currentDeckId].list = deckInput.value;
+        if (candidateInput) decksData[currentDeckId].candidate = candidateInput.value;
+        
+        if (!decksData[currentDeckId].customCardData) {
+            decksData[currentDeckId].customCardData = {};
+        }
+        let customCardData = decksData[currentDeckId].customCardData;
+
+        const saveCardCustom = (c) => {
+            if (!c || !c.name) return;
+            customCardData[c.name] = {
+                roles: [...(c.roles || [])],
+                manaSources: [...(c.manaSources || [])],
+                imageUrl: c.imageUrl,
+                backFace: c.backFace ? { ...c.backFace } : null
+            };
+        };
+
+        if (masterCommander) saveCardCustom(masterCommander);
+        (masterDeck || []).forEach(saveCardCustom);
+        (candidateDeck || []).forEach(saveCardCustom);
+    }
+    localStorage.setItem('edh_decks_data', JSON.stringify(decksData));
+}
+
+function updateDeckSelectorOptions(selectId = currentDeckId) {
+    const selector = document.getElementById('deckSelector');
+    if (!selector) return;
+    selector.innerHTML = '';
+    for (let id in decksData) {
+        const opt = document.createElement('option');
+        opt.value = id;
+        opt.innerText = decksData[id].name;
+        if (id === selectId) opt.selected = true;
+        selector.appendChild(opt);
+    }
+}
+
+function loadCurrentDeckIntoTextarea() {
+    const textarea = document.getElementById('deckInput');
+    const candidateArea = document.getElementById('candidateInput');
+    if (decksData[currentDeckId]) {
+        if (textarea) textarea.value = decksData[currentDeckId].list || '';
+        if (candidateArea) candidateArea.value = decksData[currentDeckId].candidate || '';
+    }
+}
+
+function switchSelectedDeck() {
+    saveDecksToStorage();
+    const selector = document.getElementById('deckSelector');
+    if (!selector) return;
+    currentDeckId = selector.value;
+    loadCurrentDeckIntoTextarea();
+    showToast("「" + decksData[currentDeckId].name + "」に切り替えました");
+}
+
+function createNewDeck() {
+    const name = prompt('新しいデッキの名前を入力してください:', 'マイデッキ');
+    if (!name) return;
+
+    const newId = 'deck_' + Date.now();
+    decksData[newId] = { name: name, list: "1 統率者の名前\n1 平地", candidate: "" };
+    currentDeckId = newId;
+    saveDecksToStorage();
+    updateDeckSelectorOptions(newId);
+    loadCurrentDeckIntoTextarea();
+    showToast("「" + name + "」を作成しました");
+}
+
+function renameCurrentDeck() {
+    if (!currentDeckId || !decksData[currentDeckId]) return;
+    const currentName = decksData[currentDeckId].name;
+    const newName = prompt('デッキの新しい名前を入力してください:', currentName);
+    if (!newName || newName === currentName) return;
+
+    decksData[currentDeckId].name = newName;
+    saveDecksToStorage();
+    updateDeckSelectorOptions(currentDeckId);
+    showToast("デッキ名を「" + newName + "」に変更しました");
+}
+
+function deleteCurrentDeck() {
+    const ids = Object.keys(decksData);
+    if (ids.length <= 1) { alert('最後のデッキは削除できません。'); return; }
+    const deckName = decksData[currentDeckId].name;
+    if (!confirm("デッキ「" + deckName + "」を削除してもよろしいですか？")) return;
+
+    delete decksData[currentDeckId];
+    saveDecksToStorage();
+
+    const remainingIds = Object.keys(decksData);
+    currentDeckId = remainingIds[0];
+    updateDeckSelectorOptions(currentDeckId);
+    loadCurrentDeckIntoTextarea();
+    showToast("デッキ「" + deckName + "」を削除しました");
+}
+
+function copyDeckList() {
+    const text = document.getElementById('deckInput').value;
+    navigator.clipboard.writeText(text).then(() => {
+        showToast('メインデッキリストをコピーしました！');
+    });
+}
+
+function copyCandidateList() {
+    const text = document.getElementById('candidateInput').value;
+    navigator.clipboard.writeText(text).then(() => {
+        showToast('候補カードリストをコピーしました！');
+    });
+}
+
+function exportDeckFile() {
+    saveDecksToStorage();
+    if (!currentDeckId || !decksData[currentDeckId]) return;
+
+    const deckObj = decksData[currentDeckId];
+    let exportContent = "[Deck]\n" + deckObj.list + "\n\n[Candidate]\n" + (deckObj.candidate || '');
+    const blob = new Blob([exportContent], { type: 'text/plain;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    
+    const a = document.createElement('a');
+    a.href = url;
+    const safeName = deckObj.name.replace(/[\\/:*?"<>|]/g, '_');
+    a.download = safeName + ".txt";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+
+    showToast("「" + deckObj.name + ".txt」をダウンロードしました");
+}
+
+function importDeckFile(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = function(e) {
+        const text = e.target.result;
+        const textarea = document.getElementById('deckInput');
+        const candidateArea = document.getElementById('candidateInput');
+        
+        if (text.includes('[Candidate]')) {
+            let parts = text.split('[Candidate]');
+            let mainPart = parts[0].replace('[Deck]', '').trim();
+            let candPart = parts[1].trim();
+            if (textarea) textarea.value = mainPart;
+            if (candidateArea) candidateArea.value = candPart;
+        } else {
+            if (textarea) textarea.value = text;
+        }
+        
+        saveDecksToStorage();
+        const baseName = file.name.replace(/\.[^/.]+$/, "");
+        if (currentDeckId && decksData[currentDeckId]) {
+            decksData[currentDeckId].name = baseName;
+            updateDeckSelectorOptions(currentDeckId);
+        }
+        showToast("「" + file.name + "」をインポートしました！");
+        event.target.value = '';
+    };
+    reader.readAsText(file);
+}
+
+function showToast(message) {
+    const toast = document.getElementById('toastMessage');
+    if (!toast) return;
+    toast.innerText = message;
+    toast.classList.add('show');
+    setTimeout(() => { toast.classList.remove('show'); }, 2000);
+}
+
+function sanitizeSearchKeyword(raw) {
+    return String(raw || '')
+        .replace(/（[^）]*）/g, '')
+        .replace(/\([^)]*\)/g, '')
+        .replace(/[：:＝=‐-]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+async function searchCards() {
+    const input = document.getElementById('cardSearchInput');
+    const resultsContainer = document.getElementById('searchResults');
+    if (!input || !resultsContainer) return;
+
+    const rawQuery = input.value.trim();
+    if (!rawQuery) return;
+
+    resultsContainer.innerHTML = '<span class="status-text">検索中...</span>';
+    const cleanQuery = sanitizeSearchKeyword(rawQuery);
+    
+    const queries = [];
+    if (cleanQuery) {
+        queries.push('!"' + cleanQuery + '" lang:ja');
+        queries.push(cleanQuery + ' lang:ja');
+        queries.push(cleanQuery);
+    }
+    if (rawQuery !== cleanQuery) {
+        queries.push(rawQuery);
+    }
+
+    for (const q of queries) {
+        const url = 'https://api.scryfall.com/cards/search?q=' + encodeURIComponent(q) + '&unique=prints';
+        try {
+            const response = await fetch(url);
+            if (response.ok) {
+                const json = await response.json();
+                if (json.data && json.data.length > 0) {
+                    renderSearchResults(json.data.slice(0, 15), resultsContainer);
+                    return;
+                }
+            }
+        } catch (err) {}
+    }
+
+    resultsContainer.innerHTML = '<span class="status-text">該当するカードが見つかりませんでした。</span>';
+}
+
+function renderSearchResults(items, resultsContainer) {
+    resultsContainer.innerHTML = '';
+    items.forEach(cardData => {
+        const cardName = cardData.printed_name || cardData.name;
+        let imageUrl = '';
+        if (cardData.image_uris) { imageUrl = cardData.image_uris.small; }
+        else if (cardData.card_faces && cardData.card_faces[0].image_uris) { imageUrl = cardData.card_faces[0].image_uris.small; }
+
+        const facesInfo = extractFacesFromScryfall(cardData);
+        const dfcBadge = facesInfo.backFace ? ' <span style="color:#f1c40f; font-size:9px;">[両面]</span>' : '';
+
+        const div = document.createElement('div');
+        div.className = 'search-result-item';
+        div.style.display = 'flex';
+        div.style.alignItems = 'center';
+        div.style.gap = '6px';
+        div.style.background = '#252525';
+        div.style.padding = '4px';
+        div.style.borderRadius = '4px';
+        div.style.marginBottom = '4px';
+
+        div.innerHTML = '<img src="' + imageUrl + '" alt="' + cardName + '" style="width:35px; height:49px; object-fit:cover; border-radius:3px; cursor:pointer;">' +
+            '<div style="flex:1; font-size:11px; word-break:break-all; color:#ddd;">' + cardName + dfcBadge + '</div>' +
+            '<div style="display:flex; gap:2px;">' +
+            '<button class="secondary-btn btn-add-main" style="padding:2px 4px; font-size:10px;" title="メインに追加">+メイン</button>' +
+            '<button class="secondary-btn btn-add-cand" style="padding:2px 4px; font-size:10px;" title="候補に追加">+候補</button>' +
+            '</div>';
+
+        div.querySelector('img').addEventListener('click', () => {
+            const normalImg = facesInfo.frontImageUrl || imageUrl;
+            openModal(normalImg, cardName);
+        });
+        
+        div.querySelector('.btn-add-main').addEventListener('click', () => addCardToTextArea(cardName, 'main', cardData));
+        div.querySelector('.btn-add-cand').addEventListener('click', () => addCardToTextArea(cardName, 'candidate', cardData));
+        resultsContainer.appendChild(div);
+    });
+}
+
+function addCardToTextArea(cardName, targetType, cardDataObj = null) {
+    const targetId = targetType === 'main' ? 'deckInput' : 'candidateInput';
+    const textarea = document.getElementById(targetId);
+    
+    if (cardDataObj) {
+        let cache = getCardCache();
+        const facesInfo = extractFacesFromScryfall(cardDataObj);
+
+        let typeLine = cardDataObj.type_line || '';
+        let oracleText = cardDataObj.oracle_text || (cardDataObj.card_faces ? cardDataObj.card_faces.map(f => f.oracle_text).join(' ') : '') || '';
+        let manaCost = cardDataObj.mana_cost || (cardDataObj.card_faces ? cardDataObj.card_faces[0].mana_cost : '') || '';
+        let cmc = cardDataObj.cmc !== undefined ? cardDataObj.cmc : 0;
+        let basicLands = ['平地', '島', '沼', '山', '森', 'Plains', 'Island', 'Swamp', 'Mountain', 'Forest'];
+        let isLand = basicLands.includes(cardName) || typeLine.toLowerCase().includes('land');
+
+        let cardObj = {
+            uid: 'card_' + Math.random().toString(36).substr(2, 9),
+            name: cardName,
+            imageUrl: facesInfo.frontImageUrl || '',
+            backFace: facesInfo.backFace,
+            typeLine: typeLine,
+            oracleText: oracleText,
+            manaCost: manaCost,
+            cmc: cmc,
+            isLand: isLand
+        };
+
+        cache[cardName] = createSafeCardObject(cardObj, cardName);
+        saveCardCache(cache);
+    }
+
+    if (textarea) {
+        let val = textarea.value.trim();
+        textarea.value = val ? (val + '\n1 ' + cardName) : ('1 ' + cardName);
+        saveDecksToStorage();
+        showToast("🎵「" + cardName + "」を" + (targetType === 'main' ? 'メイン' : '候補枠') + "に追加しました");
+        loadDeckData();
+    }
+}
+
+function openSwapModal(candidateName) {
+    currentCandidateToSwap = candidateName;
+    const deckInput = document.getElementById('deckInput');
+    if (!deckInput) return;
+
+    let mainLines = deckInput.value.split('\n').map(l => l.trim()).filter(l => l.length > 0);
+    let mainCardNames = [];
+    for (let i = 1; i < mainLines.length; i++) {
+        let m = mainLines[i].match(/^(\d+)\s+(.+)$/);
+        if (m) {
+            let name = m[2].trim();
+            if (!mainCardNames.includes(name)) mainCardNames.push(name);
+        } else if (mainLines[i]) {
+            if (!mainCardNames.includes(mainLines[i])) mainCardNames.push(mainLines[i]);
+        }
+    }
+
+    const container = document.getElementById('swapCardListContainer');
+    if (!container) return;
+    container.innerHTML = '';
+
+    if (mainCardNames.length === 0) {
+        container.innerHTML = '<span class="status-text">メインデッキにカードがありません。</span>';
+        return;
+    }
+
+    mainCardNames.forEach((name) => {
+        let btn = document.createElement('button');
+        btn.className = 'secondary-btn';
+        btn.style.cssText = 'text-align: left; padding: 8px 12px; font-size: 13px; background: #2a2a2a; border: 1px solid #444; border-radius: 4px; cursor: pointer; color: #fff;';
+        btn.innerHTML = '🔄 <b>' + name + '</b> と入れ替える';
+        btn.addEventListener('click', () => executeSwap(name));
+        container.appendChild(btn);
+    });
+
+    const modal = document.getElementById('swapModal');
+    if (modal) modal.classList.add('show');
+}
+
+function closeSwapModal() {
+    const modal = document.getElementById('swapModal');
+    if (modal) modal.classList.remove('show');
+    currentCandidateToSwap = null;
+}
+
+function executeSwap(targetMainName) {
+    if (!currentCandidateToSwap) return;
+    let candidateName = currentCandidateToSwap;
+    closeSwapModal();
+
+    const deckInput = document.getElementById('deckInput');
+    const candidateInput = document.getElementById('candidateInput');
+    if (!deckInput || !candidateInput) return;
+
+    let mainLines = deckInput.value.split('\n').map(l => l.trim()).filter(l => l.length > 0);
+    let candLines = candidateInput.value.split('\n').map(l => l.trim()).filter(l => l.length > 0);
+
+    let foundMainLineIdx = -1;
+    for (let i = 1; i < mainLines.length; i++) {
+        let m = mainLines[i].match(/^(\d+)\s+(.+)$/);
+        let name = m ? m[2].trim() : mainLines[i];
+        if (name.toLowerCase() === targetMainName.toLowerCase()) {
+            foundMainLineIdx = i;
+            break;
+        }
+    }
+
+    if (foundMainLineIdx !== -1) {
+        let lineStr = mainLines[foundMainLineIdx];
+        let m = lineStr.match(/^(\d+)\s+(.+)$/);
+        let count = m ? parseInt(m[1], 10) : 1;
+        if (count > 1) {
+            mainLines[foundMainLineIdx] = (count - 1) + ' ' + targetMainName;
+        } else {
+            mainLines.splice(foundMainLineIdx, 1);
+        }
+    }
+
+    let candIdx = -1;
+    for (let i = 0; i < candLines.length; i++) {
+        let m = candLines[i].match(/^(\d+)\s+(.+)$/);
+        let name = m ? m[2].trim() : candLines[i];
+        if (name.toLowerCase() === candidateName.toLowerCase()) {
+            candIdx = i;
+            break;
+        }
+    }
+
+    if (candIdx !== -1) {
+        let lineStr = candLines[candIdx];
+        let m = lineStr.match(/^(\d+)\s+(.+)$/);
+        let count = m ? parseInt(m[1], 10) : 1;
+        if (count > 1) {
+            candLines[candIdx] = (count - 1) + ' ' + candidateName;
+        } else {
+            candLines.splice(candIdx, 1);
+        }
+    }
+
+    let existingMainTargetIdx = -1;
+    for (let i = 1; i < mainLines.length; i++) {
+        let m = mainLines[i].match(/^(\d+)\s+(.+)$/);
+        let name = m ? m[2].trim() : mainLines[i];
+        if (name.toLowerCase() === candidateName.toLowerCase()) {
+            existingMainTargetIdx = i;
+            break;
+        }
+    }
+    if (existingMainTargetIdx !== -1) {
+        let m = mainLines[existingMainTargetIdx].match(/^(\d+)\s+(.+)$/);
+        let count = m ? parseInt(m[1], 10) : 1;
+        mainLines[existingMainTargetIdx] = (count + 1) + ' ' + candidateName;
+    } else {
+        mainLines.push('1 ' + candidateName);
+    }
+
+    let existingCandTargetIdx = -1;
+    for (let i = 0; i < candLines.length; i++) {
+        let m = candLines[i].match(/^(\d+)\s+(.+)$/);
+        let name = m ? m[2].trim() : candLines[i];
+        if (name.toLowerCase() === targetMainName.toLowerCase()) {
+            existingCandTargetIdx = i;
+            break;
+        }
+    }
+    if (existingCandTargetIdx !== -1) {
+        let m = candLines[existingCandTargetIdx].match(/^(\d+)\s+(.+)$/);
+        let count = m ? parseInt(m[1], 10) : 1;
+        candLines[existingCandTargetIdx] = (count + 1) + ' ' + targetMainName;
+    } else {
+        candLines.push('1 ' + targetMainName);
+    }
+
+    deckInput.value = mainLines.join('\n');
+    candidateInput.value = candLines.join('\n');
+
+    saveDecksToStorage();
+    loadDeckData();
+    showToast("「" + targetMainName + "」を外し、「" + candidateName + "」に入れ替えました！");
+}
+
+function nextStep() {
+    currentStepIndex++;
+    if (currentStepIndex >= stepsOrder.length) { currentStepIndex = 0; turnNumber++; }
+    updateTurnDisplay();
+}
+
+function setStep(stepName) {
+    const idx = stepsOrder.indexOf(stepName);
+    if (idx !== -1) { currentStepIndex = idx; updateTurnDisplay(); }
+}
+
+function updateTurnDisplay() {
+    const turnDisplay = document.getElementById('turnDisplay');
+    if (turnDisplay) turnDisplay.innerText = "第" + turnNumber + "ターン";
+    stepsOrder.forEach((step, idx) => {
+        const el = document.getElementById('step-' + step);
+        if (el) {
+            if (idx === currentStepIndex) { el.classList.add('active'); }
+            else { el.classList.remove('active'); }
+        }
+    });
+}
+
+function clearMana() {
+    manaPool = { w: 0, u: 0, b: 0, r: 0, g: 0, c: 0 };
+    updateCountersDisplay();
+}
+
+function adjustMana(colorKey, delta) {
+    if (!manaPool || manaPool[colorKey] === undefined) return;
+    manaPool[colorKey] = Math.max(0, (manaPool[colorKey] || 0) + delta);
+    updateCountersDisplay();
+}
+
+function editManaPrompt(colorKey) {
+    if (!manaPool || manaPool[colorKey] === undefined) return;
+    const labels = { w: '白 (W)', u: '青 (U)', b: '黒 (B)', r: '赤 (R)', g: '緑 (G)', c: '無色 (C)' };
+    const currentVal = manaPool[colorKey] || 0;
+    const input = prompt((labels[colorKey] || colorKey.toUpperCase()) + ' マナの数を入力してください（0以上の整数）:', String(currentVal));
+    if (input === null) return;
+    const parsed = parseInt(input.trim(), 10);
+    if (isNaN(parsed)) {
+        showToast('0以上の整数を入力してください');
+        return;
+    }
+    manaPool[colorKey] = Math.max(0, parsed);
+    updateCountersDisplay();
+}
+
+function adjustOpponentLife(amount) {
+    opponentLife += amount;
+    updateOpponentLifeDisplay();
+}
+
+function updateOpponentLifeDisplay() {
+    const lifeEl = document.getElementById('opponentLifeDisplay');
+    if (lifeEl) {
+        lifeEl.innerText = opponentLife;
+    }
+}
+
+function adjustCommanderTax(amount) {
+    commanderCastCount = Math.max(0, commanderCastCount + amount);
+    updateCountersDisplay();
+}
+
+function updateCountersDisplay() {
+    if (document.getElementById('manaW')) document.getElementById('manaW').innerText = manaPool.w;
+    if (document.getElementById('manaU')) document.getElementById('manaU').innerText = manaPool.u;
+    if (document.getElementById('manaB')) document.getElementById('manaB').innerText = manaPool.b;
+    if (document.getElementById('manaR')) document.getElementById('manaR').innerText = manaPool.r;
+    if (document.getElementById('manaG')) document.getElementById('manaG').innerText = manaPool.g;
+    if (document.getElementById('manaC')) document.getElementById('manaC').innerText = manaPool.c;
+    if (document.getElementById('commanderTaxCount')) document.getElementById('commanderTaxCount').innerText = commanderCastCount + '回';
+    if (document.getElementById('commanderTaxCost')) document.getElementById('commanderTaxCost').innerText = '追加: ' + (commanderCastCount * 2) + 'マナ';
+}
+
+function setupDropZone(element, dropCallback) {
+    if (!element) return;
+    element.addEventListener('dragover', (e) => e.preventDefault());
+    element.addEventListener('drop', dropCallback);
+}
+
+function switchTab(tabName) {
+    const tabBuilder = document.getElementById('tabBuilder');
+    const tabPlay = document.getElementById('tabPlay');
+    const viewBuilder = document.getElementById('viewBuilder');
+    const viewPlay = document.getElementById('viewPlay');
+
+    if (tabBuilder) tabBuilder.classList.remove('active');
+    if (tabPlay) tabPlay.classList.remove('active');
+    if (viewBuilder) viewBuilder.classList.remove('active');
+    if (viewPlay) viewPlay.classList.remove('active');
+
+    if (tabName === 'builder') {
+        if (tabBuilder) tabBuilder.classList.add('active');
+        if (viewBuilder) viewBuilder.classList.add('active');
+    } else {
+        if (tabPlay) tabPlay.classList.add('active');
+        if (viewPlay) viewPlay.classList.add('active');
+        const validCards = (masterDeck || []).filter(c => c && typeof c === 'object');
+        if ((masterCommander || validCards.length > 0) && library.length === 0 && hand.length === 0 && battlefield.length === 0) {
+            startNewGame();
+        }
+    }
+}
+
+function openModal(imageUrl, cardName) {
+    const modalImg = document.getElementById('modalImg');
+    const modalCaption = document.getElementById('modalCaption');
+    const imageModal = document.getElementById('imageModal');
+    if (modalImg) modalImg.src = imageUrl;
+    if (modalCaption) modalCaption.innerText = cardName + " （クリックまたはEscキーで閉じる）";
+    if (imageModal) imageModal.classList.add('show');
+}
+function closeModal() {
+    const imageModal = document.getElementById('imageModal');
+    if (imageModal) imageModal.classList.remove('show');
+}
+
+function openSearchModal() {
+    if (library.length === 0) { alert('山札が空です！'); return; }
+    renderSearchGrid();
+    const searchModal = document.getElementById('searchModal');
+    if (searchModal) searchModal.classList.add('show');
+}
+
+function closeSearchModal() {
+    shuffleLibrary();
+    const searchModal = document.getElementById('searchModal');
+    if (searchModal) searchModal.classList.remove('show');
+    renderPlayBoard();
+}
+
+function shuffleLibrary() {
+    for (let i = library.length - 1; i > 0; i--) {
+        let j = Math.floor(Math.random() * (i + 1));
+        [library[i], library[j]] = [library[j], library[i]];
+    }
+}
+
+function searchTakeToHand(uid) {
+    const idx = library.findIndex(c => c && typeof c === 'object' && String(c.uid) === String(uid));
+    if (idx !== -1) {
+        const card = library.splice(idx, 1)[0];
+        if (card) { 
+            let safeC = createSafeCardObject(card);
+            safeC.tapped = false; 
+            safeC.isFlipped = false;
+            hand.push(safeC); 
+        }
+        renderSearchGrid();
+    }
+}
+
+function searchTakeToBattlefield(uid, isLand) {
+    const idx = library.findIndex(c => c && typeof c === 'object' && String(c.uid) === String(uid));
+    if (idx !== -1) {
+        const card = library.splice(idx, 1)[0];
+        if (card) { 
+            let safeC = createSafeCardObject(card);
+            safeC.tapped = false; 
+            safeC.isFlipped = false;
+            safeC.isLand = isLand; 
+            battlefield.push(safeC); 
+        }
+        renderSearchGrid();
+    }
+}
+
+function renderSearchGrid() {
+    const grid = document.getElementById('searchCardGrid');
+    if (!grid) return;
+    grid.innerHTML = '';
+    library = (library || []).filter(c => c && typeof c === 'object').map(c => createSafeCardObject(c));
+    if (library.length === 0) { grid.innerHTML = '<span class="status-text" style="padding:20px;">山札のカードがすべてなくなりました。</span>'; return; }
+
+    library.forEach((card) => {
+        const safeCard = createSafeCardObject(card);
+        const wrapper = document.createElement('div');
+        wrapper.className = 'card-wrapper';
+        const img = document.createElement('img');
+        img.src = safeCard.imageUrl || '';
+        img.alt = safeCard.name;
+        img.addEventListener('click', () => openModal(safeCard.imageUrl, safeCard.name));
+
+        const actions = document.createElement('div');
+        actions.className = 'card-mini-actions';
+        const btnHand = document.createElement('button');
+        btnHand.className = 'mini-btn';
+        btnHand.innerText = '手札へ';
+        btnHand.addEventListener('click', () => searchTakeToHand(safeCard.uid));
+
+        const btnBf = document.createElement('button');
+        btnBf.className = 'mini-btn';
+        btnBf.innerText = safeCard.isLand ? '場(土地)' : '場(呪文)';
+        btnBf.addEventListener('click', () => searchTakeToBattlefield(safeCard.uid, safeCard.isLand));
+
+        actions.appendChild(btnHand);
+        actions.appendChild(btnBf);
+        wrapper.appendChild(img);
+        wrapper.appendChild(actions);
+        grid.appendChild(wrapper);
+    });
+}
+
+// =========================================================================
+// トークン生成
+// =========================================================================
+function openTokenModal() {
+    const nameInput = document.getElementById('tokenNameInput');
+    const countInput = document.getElementById('tokenCountInput');
+    const isLandCheck = document.getElementById('tokenIsLandInput');
+    if (nameInput && !nameInput.value.trim()) nameInput.value = '宝物';
+    if (countInput) countInput.value = '1';
+    if (isLandCheck) isLandCheck.checked = false;
+
+    const modal = document.getElementById('tokenModal');
+    if (modal) modal.classList.add('show');
+}
+
+function setTokenPreset(name, isLand = false) {
+    const nameInput = document.getElementById('tokenNameInput');
+    const isLandCheck = document.getElementById('tokenIsLandInput');
+    if (nameInput) nameInput.value = name;
+    if (isLandCheck) isLandCheck.checked = isLand;
+}
+
+function closeTokenModal() {
+    const modal = document.getElementById('tokenModal');
+    if (modal) modal.classList.remove('show');
+}
+
+function createTokensToBattlefield() {
+    const nameInput = document.getElementById('tokenNameInput');
+    const countInput = document.getElementById('tokenCountInput');
+    const isLandCheck = document.getElementById('tokenIsLandInput');
+
+    const rawName = nameInput ? nameInput.value.trim() : '';
+    const tokenName = rawName || 'トークン';
+    const count = Math.max(1, Math.min(50, parseInt(countInput ? countInput.value : '1', 10) || 1));
+    const isLand = !!(isLandCheck && isLandCheck.checked);
+
+    for (let i = 0; i < count; i++) {
+        const tokenCard = createSafeCardObject({
+            uid: 'token_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6),
+            name: tokenName,
+            imageUrl: '',
+            typeLine: isLand ? 'Token Land' : 'Token',
+            isLand: isLand,
+            isToken: true,
+            counters: 0,
+            attachedToUid: null,
+            tapped: false,
+            manaSources: []
+        }, tokenName);
+        battlefield.push(tokenCard);
+    }
+
+    closeTokenModal();
+    renderPlayBoard();
+    showToast("「" + tokenName + "」トークンを" + count + "体生成しました！");
+}
+
+// =========================================================================
+// カウンター付与・増減
+// =========================================================================
+function adjustCardCounter(uid, delta) {
+    const card = (battlefield || []).find(c => c && String(c.uid) === String(uid));
+    if (!card) return;
+    const current = typeof card.counters === 'number' ? card.counters : 0;
+    card.counters = Math.max(0, current + delta);
+    renderPlayBoard();
+}
+
+// =========================================================================
+// 装備品・エンチャント装着機能
+// =========================================================================
+function openAttachModal(sourceUid) {
+    const sourceCard = (battlefield || []).find(c => c && String(c.uid) === String(sourceUid));
+    if (!sourceCard) return;
+
+    const candidates = (battlefield || []).filter(c => c && String(c.uid) !== String(sourceUid));
+    const listContainer = document.getElementById('attachTargetListContainer');
+    const titleEl = document.getElementById('attachModalTitle');
+    if (!listContainer) return;
+
+    attachingSourceUid = String(sourceUid);
+    const dispSource = getDisplayCardFace(sourceCard);
+    if (titleEl) {
+        titleEl.innerText = '📎 「' + dispSource.name + '」をどのカードに装着しますか？';
+    }
+    listContainer.innerHTML = '';
+
+    if (candidates.length === 0) {
+        listContainer.innerHTML = '<span class="status-text" style="color:var(--text-muted);">戦場に装着先となる他のパーマネントがありません。</span>';
+    } else {
+        candidates.forEach(target => {
+            const dispTarget = getDisplayCardFace(target);
+            const btn = document.createElement('button');
+            btn.className = 'secondary-btn';
+            btn.style.cssText = 'text-align:left; padding:8px 12px; font-size:12px; background:#2a2a2a; border:1px solid #444; border-radius:4px; cursor:pointer; color:#fff;';
+            const kindLabel = target.isCommander ? ' [統率者]' : (target.isToken ? ' [トークン]' : (target.isLand ? ' [土地]' : ''));
+            btn.innerHTML = '📎 <b>' + dispTarget.name + '</b>' + kindLabel + ' に装着する';
+            btn.addEventListener('click', () => attachCardToTarget(attachingSourceUid, String(target.uid)));
+            listContainer.appendChild(btn);
+        });
+    }
+
+    const modal = document.getElementById('attachModal');
+    if (modal) modal.classList.add('show');
+}
+
+function closeAttachModal() {
+    const modal = document.getElementById('attachModal');
+    if (modal) modal.classList.remove('show');
+    attachingSourceUid = null;
+}
+
+function attachCardToTarget(sourceUid, targetUid) {
+    const sourceCard = (battlefield || []).find(c => c && String(c.uid) === String(sourceUid));
+    const targetCard = (battlefield || []).find(c => c && String(c.uid) === String(targetUid));
+    if (!sourceCard || !targetCard) return;
+
+    if (targetCard.attachedToUid && String(targetCard.attachedToUid) === String(sourceCard.uid)) {
+        targetCard.attachedToUid = null;
+    }
+    sourceCard.attachedToUid = String(targetCard.uid);
+    closeAttachModal();
+    renderPlayBoard();
+    showToast("「" + getDisplayCardFace(sourceCard).name + "」を「" + getDisplayCardFace(targetCard).name + "」の下に装着しました");
+}
+
+function detachCard(sourceUid) {
+    const sourceCard = (battlefield || []).find(c => c && String(c.uid) === String(sourceUid));
+    if (!sourceCard) return;
+
+    sourceCard.attachedToUid = null;
+    renderPlayBoard();
+    showToast("「" + getDisplayCardFace(sourceCard).name + "」の装着を解除しました");
+}
+
+function clearAttachmentsOnTargetLeave(targetUid) {
+    (battlefield || []).forEach(c => {
+        if (c && String(c.attachedToUid) === String(targetUid)) {
+            c.attachedToUid = null;
+        }
+    });
+}
+
+// =========================================================================
+// ライブラリー操作（上からX枚見る・移動・並べ替え）
+// =========================================================================
+function openPeekModal() {
+    if (!Array.isArray(library) || library.length === 0) {
+        alert('山札が空です！');
+        return;
+    }
+    const countInput = document.getElementById('peekCountInput');
+    let requested = parseInt(countInput ? countInput.value : '3', 10);
+    if (isNaN(requested) || requested < 1) requested = 3;
+
+    const actualCount = Math.min(requested, library.length);
+    topPeekCards = [];
+    for (let i = 0; i < actualCount; i++) {
+        const card = library.pop();
+        if (card) topPeekCards.push(createSafeCardObject(card));
+    }
+
+    renderPeekModal();
+    const modal = document.getElementById('peekModal');
+    if (modal) modal.classList.add('show');
+}
+
+function renderPeekModal() {
+    const grid = document.getElementById('peekCardGrid');
+    const info = document.getElementById('peekInfoText');
+    if (!grid) return;
+
+    if (info) {
+        info.innerText = '見ているカード: ' + topPeekCards.length + '枚 ／ 残りの山札: ' + library.length + '枚（左から順に1枚目・2枚目…）';
+    }
+
+    grid.innerHTML = '';
+    if (topPeekCards.length === 0) {
+        grid.innerHTML = '<span class="status-text" style="padding:20px;">確認中のカードはありません。「完了して閉じる」を押してください。</span>';
+        return;
+    }
+
+    topPeekCards.forEach((card, idx) => {
+        const safeCard = createSafeCardObject(card);
+        const wrapper = document.createElement('div');
+        wrapper.className = 'card-wrapper';
+
+        let imgHtml = safeCard.imageUrl
+            ? '<img src="' + safeCard.imageUrl + '" alt="' + safeCard.name + '">'
+            : '<div style="width:110px; height:153px; background:#222; border-radius:6px; display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center; padding:6px; box-sizing:border-box; font-size:11px; color:#ddd; border:1px dashed #555;">' + safeCard.name + '</div>';
+
+        wrapper.innerHTML = imgHtml +
+            '<div style="font-size:10px; margin-top:4px; color:#fff; font-weight:bold; text-align:center; word-break:break-all;">' + (idx + 1) + '. ' + safeCard.name + '</div>';
+
+        const imgEl = wrapper.querySelector('img');
+        if (imgEl && safeCard.imageUrl) {
+            imgEl.addEventListener('click', () => openModal(safeCard.imageUrl, safeCard.name));
+        }
+
+        const btnCol = document.createElement('div');
+        btnCol.style.cssText = 'display:flex; flex-direction:column; gap:2px; width:100%; margin-top:4px;';
+
+        const row1 = document.createElement('div');
+        row1.style.cssText = 'display:flex; gap:2px;';
+
+        const btnHand = document.createElement('button');
+        btnHand.className = 'mini-btn';
+        btnHand.style.background = '#2ecc71';
+        btnHand.style.color = '#000';
+        btnHand.style.fontWeight = 'bold';
+        btnHand.innerText = '手札へ';
+        btnHand.addEventListener('click', () => peekMoveToHand(idx));
+
+        const btnGy = document.createElement('button');
+        btnGy.className = 'mini-btn';
+        btnGy.style.background = '#7f8c8d';
+        btnGy.innerText = '墓地へ';
+        btnGy.addEventListener('click', () => peekMoveToGraveyard(idx));
+
+        row1.appendChild(btnHand);
+        row1.appendChild(btnGy);
+
+        const row2 = document.createElement('div');
+        row2.style.cssText = 'display:flex; gap:2px;';
+
+        const btnTop = document.createElement('button');
+        btnTop.className = 'mini-btn';
+        btnTop.style.background = '#2980b9';
+        btnTop.innerText = '山札の上';
+        btnTop.addEventListener('click', () => peekMoveToTop(idx));
+
+        const btnBot = document.createElement('button');
+        btnBot.className = 'mini-btn';
+        btnBot.style.background = '#8e44ad';
+        btnBot.innerText = '山札の下';
+        btnBot.addEventListener('click', () => peekMoveToBottom(idx));
+
+        row2.appendChild(btnTop);
+        row2.appendChild(btnBot);
+
+        btnCol.appendChild(row1);
+        btnCol.appendChild(row2);
+        wrapper.appendChild(btnCol);
+        grid.appendChild(wrapper);
+    });
+}
+
+function peekMoveToHand(idx) {
+    const removed = topPeekCards.splice(idx, 1)[0];
+    if (removed) {
+        removed.tapped = false;
+        removed.isFlipped = false;
+        hand.push(createSafeCardObject(removed));
+        showToast("「" + removed.name + "」を手札に加えました");
+    }
+    renderPeekModal();
+}
+
+function peekMoveToGraveyard(idx) {
+    const removed = topPeekCards.splice(idx, 1)[0];
+    if (removed) {
+        removed.tapped = false;
+        removed.isFlipped = false;
+        graveyard.push(createSafeCardObject(removed));
+        showToast("「" + removed.name + "」を墓地に送りました");
+    }
+    renderPeekModal();
+}
+
+function peekMoveToTop(idx) {
+    const removed = topPeekCards.splice(idx, 1)[0];
+    if (removed) {
+        removed.isFlipped = false;
+        library.push(createSafeCardObject(removed));
+        showToast("「" + removed.name + "」を山札の一番上に置きました");
+    }
+    renderPeekModal();
+}
+
+function peekMoveToBottom(idx) {
+    const removed = topPeekCards.splice(idx, 1)[0];
+    if (removed) {
+        removed.isFlipped = false;
+        library.unshift(createSafeCardObject(removed));
+        showToast("「" + removed.name + "」を山札の一番下に送りました");
+    }
+    renderPeekModal();
+}
+
+function peekAllToTop() {
+    for (let i = topPeekCards.length - 1; i >= 0; i--) {
+        const c = createSafeCardObject(topPeekCards[i]);
+        c.isFlipped = false;
+        library.push(c);
+    }
+    topPeekCards = [];
+    closePeekModal();
+    showToast("残りのカードを山札の上に戻しました");
+}
+
+function peekAllToBottom() {
+    topPeekCards.forEach(c => {
+        const safeC = createSafeCardObject(c);
+        safeC.isFlipped = false;
+        library.unshift(safeC);
+    });
+    topPeekCards = [];
+    closePeekModal();
+    showToast("残りのカードを山札の下に送りました");
+}
+
+function peekAllShuffle() {
+    topPeekCards.forEach(c => {
+        const safeC = createSafeCardObject(c);
+        safeC.isFlipped = false;
+        library.push(safeC);
+    });
+    topPeekCards = [];
+    shuffleLibrary();
+    closePeekModal();
+    showToast("残りのカードを山札に戻してシャッフルしました");
+}
+
+function closePeekModal() {
+    if (topPeekCards.length > 0) {
+        for (let i = topPeekCards.length - 1; i >= 0; i--) {
+            const c = createSafeCardObject(topPeekCards[i]);
+            c.isFlipped = false;
+            library.push(c);
+        }
+        topPeekCards = [];
+    }
+    const modal = document.getElementById('peekModal');
+    if (modal) modal.classList.remove('show');
+    renderPlayBoard();
+}
+
+function inferDefaultRoles(card) {
+    if (!card) return ['synergy'];
+    const t = (card.typeLine || '').toLowerCase();
+    const n = (card.name || '').toLowerCase();
+    const text = (card.oracleText || '').toLowerCase();
+    let roles = [];
+
+    if (t.includes('land')) roles.push('land');
+
+    if (text.includes('destroy all') || text.includes('exile all') || text.includes('each creature') || text.includes('all creatures') || n.includes('サイクロンの裂け目')) {
+        roles.push('removal_board');
+    } else if (text.includes('destroy target') || text.includes('exile target') || text.includes('fight ') || n.includes('剣を鍬に') || n.includes('致命的な一押し') || n.includes('摩耗')) {
+        roles.push('removal_single');
+    }
+
+    if (n.includes('太陽の指輪') || n.includes('魔力の櫃') || n.includes('秘儀の印鑑') || n.includes('極楽鳥') || n.includes('暗黒の儀式') || n.includes('水蓮の花びら') ||
+        (text.includes('add {') && (text.includes('mana') || text.includes('gererate'))) || 
+        (t.includes('creature') && text.includes('add {'))) {
+        roles.push('ramp');
+    }
+
+    if (text.includes('draw ') || text.includes('card into your hand') || n.includes('宝船の巡航') || n.includes('思案') || n.includes('渦まく知識')) {
+        roles.push('draw');
+    }
+
+    if (text.includes('win the game') || text.includes('extra turn') || n.includes('むかつき') || n.includes('タッサの神託者')) {
+        roles.push('wincon');
+    }
+
+    if (roles.length === 0) roles.push('synergy');
+    return roles;
+}
+
+function inferDefaultManaSources(card) {
+    if (!card) return [];
+    const text = (card.oracleText || '').toLowerCase();
+    const name = (card.name || '').toLowerCase();
+    let sources = [];
+
+    let isW = text.includes('{w}') || name.includes('平地') || name.includes('白') || name.includes('tundra') || name.includes('savannah') || name.includes('plateau') || name.includes('scrubland');
+    let isU = text.includes('{u}') || name.includes('島') || name.includes('青') || name.includes('undersea') || name.includes('volcanic') || name.includes('underground') || name.includes('tropical');
+    let isB = text.includes('{b}') || name.includes('沼') || name.includes('黒') || name.includes('badlands') || name.includes('bayou') || name.includes('scrubland') || name.includes('underground');
+    let isR = text.includes('{r}') || name.includes('山') || name.includes('赤') || name.includes('plateau') || name.includes('badlands') || name.includes('volcanic') || name.includes('taiga');
+    let isG = text.includes('{g}') || name.includes('森') || name.includes('緑') || name.includes('taiga') || name.includes('savannah') || name.includes('bayou') || name.includes('tropical') || name.includes('極楽鳥');
+
+    if (name.includes('統率の塔') || name.includes('マナの合流点') || name.includes('シティ・オブ・トラス') || name.includes('色あせた城塞')) {
+        isW = isU = isB = isR = isG = true;
+    }
+
+    if (isW) sources.push('source_w');
+    if (isU) sources.push('source_u');
+    if (isB) sources.push('source_b');
+    if (isR) sources.push('source_r');
+    if (isG) sources.push('source_g');
+
+    return sources;
+}
+
+function fetchCardData(cardName) {
+    const cleanName = sanitizeSearchKeyword(cardName) || String(cardName || '').trim();
+    const basicLands = ['平地', '島', '沼', '山', '森', 'Plains', 'Island', 'Swamp', 'Mountain', 'Forest'];
+    
+    let cache = getCardCache();
+    if (cache[cardName]) {
+        return createSafeCardObject(cache[cardName], cardName);
+    }
+    if (cache[cleanName]) {
+        return createSafeCardObject({ ...cache[cleanName], name: cardName }, cardName);
+    }
+
+    const imageUrl = '';
+    const isLand = basicLands.includes(cleanName) || cleanName.toLowerCase().includes('land') || cleanName.toLowerCase().includes('lands');
+
+    const cardObj = {
+        uid: 'card_' + Math.random().toString(36).substr(2, 9),
+        name: cardName,
+        imageUrl: imageUrl,
+        backFace: null,
+        typeLine: isLand ? 'Basic Land' : 'Other',
+        oracleText: '',
+        manaCost: '',
+        cmc: 0,
+        isLand: isLand
+    };
+
+    const safeObj = createSafeCardObject(cardObj, cardName);
+    cache[cardName] = safeObj;
+    saveCardCache(cache);
+
+    return safeObj;
+}
+
+function loadDeckData() {
+    saveDecksToStorage();
+    const deckInput = document.getElementById('deckInput');
+    const candidateInput = document.getElementById('candidateInput');
+    if (!deckInput) return;
+
+    const rawText = deckInput.value;
+    const rawCandidateText = candidateInput ? candidateInput.value : '';
+
+    const lines = rawText.split('\n').map(l => l.trim()).filter(l => l.length > 0);
+    const candidateLines = rawCandidateText.split('\n').map(l => l.trim()).filter(l => l.length > 0);
+
+    const scrollArea = document.getElementById('previewScrollArea');
+    if (lines.length === 0) { alert('メインデッキリストを入力してください。'); return; }
+    
+    if (scrollArea) scrollArea.innerHTML = '<span class="status-text">デッキを読み込み中...</span>';
+
+    let commanderLine = lines[0].replace(/^\d+\s*/, '');
+    let mainDeckLines = lines.slice(1);
+
+    let savedCustomData = (decksData[currentDeckId] && decksData[currentDeckId].customCardData) || {};
+
+    let expandedDeck = [];
+    for (let line of mainDeckLines) {
+        let match = line.match(/^(\d+)\s+(.+)$/);
+        let count = 1;
+        let cardName = line;
+        if (match) { count = parseInt(match[1], 10); cardName = match[2]; }
+        for (let i = 0; i < count; i++) { expandedDeck.push(cardName); }
+    }
+
+    let expandedCandidate = [];
+    for (let line of candidateLines) {
+        let match = line.match(/^(\d+)\s+(.+)$/);
+        let count = 1;
+        let cardName = line;
+        if (match) { count = parseInt(match[1], 10); cardName = match[2]; }
+        for (let i = 0; i < count; i++) { expandedCandidate.push(cardName); }
+    }
+
+    const applyCustomToCard = (cardObj, nameKey) => {
+        const custom = savedCustomData[nameKey] || savedCustomData[sanitizeSearchKeyword(nameKey)];
+        if (custom) {
+            if (Array.isArray(custom.roles)) cardObj.roles = [...custom.roles];
+            if (Array.isArray(custom.manaSources)) cardObj.manaSources = [...custom.manaSources];
+            if (custom.imageUrl) cardObj.imageUrl = custom.imageUrl;
+            if (custom.backFace) cardObj.backFace = { ...custom.backFace };
+        }
+    };
+
+    try {
+        masterCommander = fetchCardData(commanderLine);
+        masterCommander.isCommander = true;
+        applyCustomToCard(masterCommander, masterCommander.name);
+
+        let tempDeck = [];
+        for (let name of expandedDeck) {
+            let safeCard = fetchCardData(name);
+            applyCustomToCard(safeCard, name);
+            tempDeck.push(safeCard);
+        }
+        masterDeck = tempDeck.filter(c => c && typeof c === 'object').map(c => createSafeCardObject(c));
+
+        let tempCandidate = [];
+        for (let name of expandedCandidate) {
+            let safeCard = fetchCardData(name);
+            applyCustomToCard(safeCard, name);
+            tempCandidate.push(safeCard);
+        }
+        candidateDeck = tempCandidate.filter(c => c && typeof c === 'object').map(c => createSafeCardObject(c));
+
+        currentFilterType = 'all';
+        currentTagFilter = 'all';
+        renderBuilderPreview();
+        library = []; hand = []; battlefield = []; graveyard = []; topPeekCards = [];
+        showToast('デッキの読み込みが完了しました！');
+    } catch (e) {
+        console.error(e);
+        alert('読み込み中にエラーが発生しました。');
+    }
+}
+
+function filterCardType(typeKey) {
+    if (currentFilterType === typeKey && typeKey !== 'all') { currentFilterType = 'all'; }
+    else { currentFilterType = typeKey; }
+    renderBuilderPreview();
+}
+
+function filterByTag(tagKey) {
+    if (currentTagFilter === tagKey && tagKey !== 'all') { currentTagFilter = 'all'; }
+    else { currentTagFilter = tagKey; }
+    renderBuilderPreview();
+}
+
+function classifyCardType(typeLine) {
+    const t = (typeLine || '').toLowerCase();
+    if (t.includes('land')) return 'land';
+    if (t.includes('creature')) return 'creature';
+    if (t.includes('instant')) return 'instant';
+    if (t.includes('sorcery')) return 'sorcery';
+    if (t.includes('artifact')) return 'artifact';
+    if (t.includes('enchantment')) return 'enchantment';
+    if (t.includes('planeswalker')) return 'planeswalker';
+    return 'other';
+}
+
+function openTagModal(cardUid) {
+    editingCardUid = cardUid;
+    let card = (masterCommander && typeof masterCommander === 'object' && String(masterCommander.uid) === String(cardUid)) ? masterCommander : (masterDeck || []).concat(candidateDeck || []).find(c => c && String(c.uid) === String(cardUid));
+    if (!card) return;
+
+    const safeCard = createSafeCardObject(card);
+    const cardNameEl = document.getElementById('tagModalCardName');
+    if (cardNameEl) cardNameEl.innerText = safeCard.name + " のタグ編集";
+    
+    const roleOpts = document.getElementById('roleModalOptions');
+    if (roleOpts) {
+        roleOpts.innerHTML = '';
+        for (let key in archetypeConfig) {
+            let isChecked = Array.isArray(safeCard.roles) && safeCard.roles.includes(key);
+            let labelDiv = document.createElement('label');
+            labelDiv.className = 'tag-checkbox-label';
+            labelDiv.innerHTML = '<input type="checkbox" value="' + key + '" ' + (isChecked ? 'checked' : '') + ' onchange="toggleCardRole(\'' + cardUid + '\', \'' + key + '\', this.checked)">' +
+                '<span>' + roleMeta[key].icon + ' ' + archetypeConfig[key].label + '</span>';
+            roleOpts.appendChild(labelDiv);
+        }
+    }
+
+    const sourceOpts = document.getElementById('manaSourceModalOptions');
+    if (sourceOpts) {
+        sourceOpts.innerHTML = '';
+        for (let key in manaSourceMeta) {
+            let isChecked = Array.isArray(safeCard.manaSources) && safeCard.manaSources.includes(key);
+            let labelDiv = document.createElement('label');
+            labelDiv.className = 'tag-checkbox-label';
+            labelDiv.innerHTML = '<input type="checkbox" value="' + key + '" ' + (isChecked ? 'checked' : '') + ' onchange="toggleManaSource(\'' + cardUid + '\', \'' + key + '\', this.checked)">' +
+                '<span>' + manaSourceMeta[key].icon + ' ' + manaSourceMeta[key].label + '</span>';
+            sourceOpts.appendChild(labelDiv);
+        }
+    }
+
+    const tagModal = document.getElementById('tagModal');
+    if (tagModal) tagModal.classList.add('show');
+}
+
+function closeTagModal() {
+    const tagModal = document.getElementById('tagModal');
+    if (tagModal) tagModal.classList.remove('show');
+    editingCardUid = null;
+    renderBuilderPreview();
+}
+
+function toggleCardRole(cardUid, roleKey, isChecked) {
+    let targetList = [masterCommander, ...(masterDeck || []), ...(candidateDeck || [])];
+    let card = targetList.find(c => c && typeof c === 'object' && String(c.uid) === String(cardUid));
+    if (!card) return;
+    let safeCard = createSafeCardObject(card);
+    if (!Array.isArray(safeCard.roles)) safeCard.roles = ['synergy'];
+
+    if (isChecked) {
+        if (!safeCard.roles.includes(roleKey)) safeCard.roles.push(roleKey);
+    } else {
+        safeCard.roles = safeCard.roles.filter(r => r !== roleKey);
+        if (safeCard.roles.length === 0) safeCard.roles.push('synergy');
+    }
+    updateCardInStorageList(cardUid, safeCard);
+}
+
+function toggleManaSource(cardUid, sourceKey, isChecked) {
+    let targetList = [masterCommander, ...(masterDeck || []), ...(candidateDeck || [])];
+    let card = targetList.find(c => c && typeof c === 'object' && String(c.uid) === String(cardUid));
+    if (!card) return;
+    let safeCard = createSafeCardObject(card);
+    if (!Array.isArray(safeCard.manaSources)) safeCard.manaSources = [];
+
+    if (isChecked) {
+        if (!safeCard.manaSources.includes(sourceKey)) safeCard.manaSources.push(sourceKey);
+    } else {
+        safeCard.manaSources = safeCard.manaSources.filter(s => s !== sourceKey);
+    }
+    updateCardInStorageList(cardUid, safeCard);
+}
+
+function updateCardInStorageList(cardUid, safeCard) {
+    const targetName = safeCard.name;
+    if (masterCommander && (String(masterCommander.uid) === String(cardUid) || (targetName && masterCommander.name === targetName))) {
+        if (String(masterCommander.uid) === String(cardUid)) {
+            masterCommander = createSafeCardObject(safeCard);
+        } else if (targetName && masterCommander.name === targetName) {
+            masterCommander.roles = [...safeCard.roles];
+            masterCommander.manaSources = [...safeCard.manaSources];
+        }
+    }
+    if (Array.isArray(masterDeck)) {
+        masterDeck = masterDeck.map(c => {
+            if (!c) return c;
+            if (String(c.uid) === String(cardUid)) {
+                return createSafeCardObject(safeCard);
+            }
+            if (targetName && c.name === targetName) {
+                let updated = createSafeCardObject(c);
+                updated.roles = [...safeCard.roles];
+                updated.manaSources = [...safeCard.manaSources];
+                return updated;
+            }
+            return c;
+        });
+    }
+    if (Array.isArray(candidateDeck)) {
+        candidateDeck = candidateDeck.map(c => {
+            if (!c) return c;
+            if (String(c.uid) === String(cardUid)) {
+                return createSafeCardObject(safeCard);
+            }
+            if (targetName && c.name === targetName) {
+                let updated = createSafeCardObject(c);
+                updated.roles = [...safeCard.roles];
+                updated.manaSources = [...safeCard.manaSources];
+                return updated;
+            }
+            return c;
+        });
+    }
+
+    if (targetName) {
+        let cache = getCardCache();
+        if (cache[targetName]) {
+            cache[targetName].roles = [...safeCard.roles];
+            cache[targetName].manaSources = [...safeCard.manaSources];
+            saveCardCache(cache);
+        }
+    }
+
+    saveDecksToStorage();
+}
+
+function renderBuilderPreview() {
+    const scrollArea = document.getElementById('previewScrollArea');
+    if (!scrollArea) return;
+    scrollArea.innerHTML = '';
+
+    if (!Array.isArray(masterDeck)) masterDeck = [];
+    else masterDeck = masterDeck.filter(c => c && typeof c === 'object').map(c => createSafeCardObject(c));
+
+    if (!Array.isArray(candidateDeck)) candidateDeck = [];
+    else candidateDeck = candidateDeck.filter(c => c && typeof c === 'object').map(c => createSafeCardObject(c));
+
+    if (masterCommander && typeof masterCommander === 'object') {
+        masterCommander = createSafeCardObject(masterCommander);
+        masterCommander.isCommander = true;
+    } else {
+        masterCommander = null;
+    }
+
+    const totalCount = (masterCommander ? 1 : 0) + masterDeck.length;
+    const totalCountEl = document.getElementById('totalDeckCount');
+    if (totalCountEl) totalCountEl.innerText = '(' + totalCount + '枚)';
+
+    let stats = { all: totalCount, land: 0, creature: 0, instant: 0, sorcery: 0, artifact: 0, enchantment: 0, planeswalker: 0, other: 0 };
+    if (masterCommander) {
+        let cmdType = classifyCardType(masterCommander.typeLine);
+        if (stats[cmdType] !== undefined) stats[cmdType]++;
+    }
+    masterDeck.forEach(card => {
+        let safeC = createSafeCardObject(card);
+        let cType = classifyCardType(safeC.typeLine);
+        if (stats[cType] !== undefined) stats[cType]++;
+    });
+
+    for (let k in stats) {
+        let el = document.getElementById('stat' + k.charAt(0).toUpperCase() + k.slice(1));
+        if (el) el.innerText = stats[k];
+    }
+    
+    const statsPanel = document.getElementById('deckStatsPanel');
+    const tagPanel = document.getElementById('tagFilterPanel');
+    if (statsPanel) statsPanel.style.display = 'flex';
+    if (tagPanel) tagPanel.style.display = 'flex';
+
+    let cmcCounts = { 0:0, 1:0, 2:0, 3:0, 4:0, 5:0, '6+':0 };
+    masterDeck.forEach(card => {
+        let safeC = createSafeCardObject(card);
+        const t = (safeC.typeLine || '').toLowerCase();
+        if (t.includes('land')) return;
+        let cmc = Math.floor(safeC.cmc || 0);
+        if (cmc >= 6) cmcCounts['6+']++;
+        else if (cmcCounts[cmc] !== undefined) cmcCounts[cmc]++;
+        else cmcCounts['6+']++;
+    });
+
+    document.querySelectorAll('.stat-badge').forEach(el => el.classList.remove('active'));
+    const activeBadge = document.getElementById('badge-' + currentFilterType);
+    if (activeBadge) activeBadge.classList.add('active');
+
+    document.querySelectorAll('.tag-filter-badge').forEach(el => el.classList.remove('active'));
+    const activeTagBadge = document.getElementById('tag-filter-' + currentTagFilter);
+    if (activeTagBadge) activeTagBadge.classList.add('active');
+
+    let showCommander = null;
+    if (masterCommander && typeof masterCommander === 'object') {
+        let safeCmd = createSafeCardObject(masterCommander);
+        safeCmd.isCommander = true;
+        let passType = (currentFilterType === 'all') || (classifyCardType(safeCmd.typeLine) === currentFilterType);
+        let passTag = (currentTagFilter === 'all') || (Array.isArray(safeCmd.roles) && safeCmd.roles.includes(currentTagFilter));
+        if (passType && passTag) showCommander = safeCmd;
+    }
+
+    if (showCommander) {
+        const cmdSection = document.createElement('div');
+        cmdSection.innerHTML = '<div class="preview-section-title">★ 統率者 (Commander)</div>' +
+            '<div style="display: flex; gap: 15px; align-items: stretch; flex-wrap: wrap;">' +
+            '<div id="commanderPreviewGrid" style="width: 120px; flex-shrink: 0;"></div>' +
+            '<div style="display: flex; flex-direction: column; gap: 10px; flex: 1; min-width: 260px;">' +
+            '<div id="archetypeCheckerPanel" style="background:#252525; padding:8px 12px; border-radius:6px; font-size:11px; display:flex; flex-direction:column; gap:4px; border:1px solid #333;">' +
+            '<div style="font-weight:bold; color:#fff; display:flex; justify-content:space-between;">' +
+            '<span>📊 アーキタイプ枠チェッカー</span>' +
+            '<span id="archetypeTotalInfo" style="color:var(--text-muted); font-weight:normal;"></span>' +
+            '</div>' +
+            '<div id="archetypeGrid" style="display:grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 4px; margin-top:2px;"></div>' +
+            '</div>' +
+            '<div id="manabaseCheckerPanel" style="background:#252525; padding:8px 12px; border-radius:6px; font-size:11px; display:flex; flex-direction:column; gap:4px; border:1px solid #333;">' +
+            '<div style="font-weight:bold; color:#fff;">🧪 マナベース適合チェッカー</div>' +
+            '<div id="manabaseGrid" style="display:grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 4px; margin-top:2px;"></div>' +
+            '</div>' +
+            '</div>' +
+            '<div id="manaCurvePanel" style="background:#252525; padding:8px 12px; border-radius:6px; font-size:11px; width:160px; display:flex; flex-direction:column; gap:4px; border:1px solid #333; flex-shrink:0;">' +
+            '<div style="font-weight:bold; color:#fff;">📈 マナカーブ (土地除く)</div>' +
+            '<div id="manaCurveBars" style="display:flex; align-items:flex-end; gap:3px; flex:1; min-height:100px; margin-top:4px;"></div>' +
+            '</div>' +
+            '</div>';
+        scrollArea.appendChild(cmdSection);
+        cmdSection.querySelector('#commanderPreviewGrid').appendChild(createCardWrapperElement(showCommander));
+        
+        renderArchetypeChecker();
+        renderManabaseChecker(masterDeck);
+        renderManaCurve(cmcCounts);
+    }
+
+    let displayMainCards = masterDeck
+        .map(c => createSafeCardObject(c))
+        .filter(safeC => {
+            if (!safeC || typeof safeC !== 'object') return false;
+            let passType = (currentFilterType === 'all') || (classifyCardType(safeC.typeLine) === currentFilterType);
+            let passTag = (currentTagFilter === 'all') || (Array.isArray(safeC.roles) && safeC.roles.includes(currentTagFilter));
+            return passType && passTag;
+        });
+
+    const mainSection = document.createElement('div');
+    mainSection.innerHTML = '<div class="preview-section-title" style="margin-top: ' + (showCommander ? '15px' : '0') + ';">メインデッキ (' + displayMainCards.length + '枚)</div>' +
+        '<div class="preview-grid" id="mainPreviewGrid"></div>';
+    scrollArea.appendChild(mainSection);
+
+    const mainGrid = mainSection.querySelector('#mainPreviewGrid');
+    if (displayMainCards.length === 0) {
+        mainGrid.innerHTML = '<span class="status-text">該当するカードはありません。</span>';
+    } else {
+        displayMainCards.forEach(card => {
+            let safeCard = createSafeCardObject(card);
+            mainGrid.appendChild(createCardWrapperElement(safeCard));
+        });
+    }
+
+    if (candidateDeck.length > 0) {
+        const candidateSection = document.createElement('div');
+        candidateSection.innerHTML = '<div class="preview-section-title" style="margin-top: 25px; color: #3498db;">' +
+            '<span>📌 候補カード枠・検証用 (' + candidateDeck.length + '枚)</span>' +
+            '<span style="font-size:11px; font-weight:normal; color:var(--text-muted);">※マナカーブやチェッカー、一人回しには含まれません</span>' +
+            '</div>' +
+            '<div class="preview-grid" id="candidatePreviewGrid"></div>';
+        scrollArea.appendChild(candidateSection);
+
+        const candGrid = candidateSection.querySelector('#candidatePreviewGrid');
+        candidateDeck.forEach(card => {
+            let safeCard = createSafeCardObject(card);
+            candGrid.appendChild(createCardWrapperElement(safeCard, true));
+        });
+    }
+}
+
+function renderManabaseChecker(allCards) {
+    const panel = document.getElementById('manabaseCheckerPanel');
+    const grid = document.getElementById('manabaseGrid');
+    if (!panel || !grid) return;
+    grid.innerHTML = '';
+
+    if (!masterCommander) {
+        panel.style.display = 'none';
+        return;
+    }
+
+    let cmd = createSafeCardObject(masterCommander);
+    let commanderManaCost = cmd.manaCost || '';
+    let cmdColors = { w: 0, u: 0, b: 0, r: 0, g: 0 };
+    let cmdMatches = commanderManaCost.toLowerCase().match(/\{([wubrgc])\}/g);
+    if (cmdMatches) {
+        cmdMatches.forEach(m => {
+            let c = m.replace(/[\{\}]/g, '');
+            if (cmdColors[c] !== undefined) cmdColors[c]++;
+        });
+    }
+
+    let sourceCounts = { w: 0, u: 0, b: 0, r: 0, g: 0 };
+    let allDeckCards = [cmd, ...((allCards || []).map(c => createSafeCardObject(c)))];
+    allDeckCards.forEach(c => {
+        let safeC = createSafeCardObject(c);
+        if (safeC && Array.isArray(safeC.manaSources)) {
+            if (safeC.manaSources.includes('source_w')) sourceCounts.w++;
+            if (safeC.manaSources.includes('source_u')) sourceCounts.u++;
+            if (safeC.manaSources.includes('source_b')) sourceCounts.b++;
+            if (safeC.manaSources.includes('source_r')) sourceCounts.r++;
+            if (safeC.manaSources.includes('source_g')) sourceCounts.g++;
+        }
+    });
+
+    const colorLabels = { w: '白 (W)', u: '青 (U)', b: '黒 (B)', r: '赤 (R)', g: '緑 (G)' };
+    let displayedCount = 0;
+
+    for (let c in colorLabels) {
+        let cmdReq = cmdColors[c];
+        let srcCount = sourceCounts[c];
+
+        if (cmdReq === 0) continue;
+
+        displayedCount++;
+        let targetRecommended = 12;
+        let isOk = srcCount >= targetRecommended;
+
+        let item = document.createElement('div');
+        item.className = 'manabase-item';
+        item.innerHTML = '<div class="manabase-item-top">' +
+            '<span style="font-weight:bold; color:#fff;">' + colorLabels[c] + '</span>' +
+            '<span style="color: ' + (isOk ? '#2ecc71' : '#d3202a') + '; font-weight:bold;">' + (isOk ? '✅ 適正' : '⚠️ 要ソース') + '</span>' +
+            '</div>' +
+            '<div style="font-size:10px; color:#aaa; line-height:1.2;">' +
+            'ソース: <b>' + srcCount + '枚</b> (推奨:' + targetRecommended + '~)' +
+            '</div>';
+        grid.appendChild(item);
+    }
+
+    if (displayedCount === 0) panel.style.display = 'none';
+    else panel.style.display = 'flex';
+}
+
+function createCardWrapperElement(card, isCandidate = false) {
+    const wrapper = document.createElement('div');
+    wrapper.className = 'card-wrapper';
+
+    const safeCard = createSafeCardObject(card);
+    const rolesArr = Array.isArray(safeCard.roles) ? safeCard.roles : ['synergy'];
+
+    let badgesHtml = rolesArr.map(r => '<span class="role-icon-badge" onclick="openTagModal(\'' + safeCard.uid + '\')" title="' + (archetypeConfig[r]?.label || r) + ' (クリックして編集)">' +
+        (roleMeta[r]?.icon || '📌') +
+        '</span>').join('');
+
+    if (Array.isArray(safeCard.manaSources) && safeCard.manaSources.length > 0) {
+        let sourceBadges = safeCard.manaSources.map(s => '<span class="role-icon-badge" onclick="openTagModal(\'' + safeCard.uid + '\')" style="background:#15263a; font-size:10px;" title="' + (manaSourceMeta[s]?.label || s) + '">' +
+            (manaSourceMeta[s]?.icon || '🔹') +
+            '</span>').join('');
+        badgesHtml += sourceBadges;
+    }
+
+    if (safeCard.backFace) {
+        badgesHtml += '<span class="role-icon-badge" style="background:#5c4d1a; color:#f1c40f;" title="両面カード（裏面: ' + safeCard.backFace.name + '）">🔄</span>';
+    }
+
+    if (!badgesHtml) {
+        badgesHtml = '<span class="role-icon-badge" onclick="openTagModal(\'' + safeCard.uid + '\')" title="タグを追加">➕</span>';
+    }
+
+    let imgHtml = '';
+    if (safeCard.imageUrl) {
+        imgHtml = '<img src="' + safeCard.imageUrl + '" alt="' + safeCard.name + '" onerror="this.onerror=null; this.style.display=\'none\'; this.nextElementSibling.style.display=\'flex\';">' +
+                  '<div style="display:none; width:110px; height:153px; background:#2a2a2a; border-radius:6px; flex-direction:column; justify-content:center; align-items:center; text-align:center; padding:6px; box-sizing:border-box; font-size:11px; color:#f39c12; border:1px dashed #f39c12; cursor:pointer;" title="クリックして画像を検索・選択">' +
+                  '<span>📷 仮画像</span><br><span style="font-size:9px; color:#ccc; margin-top:4px;">' + safeCard.name + '</span></div>';
+    } else {
+        imgHtml = '<div style="width:110px; height:153px; background:#2a2a2a; border-radius:6px; display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center; padding:6px; box-sizing:border-box; font-size:11px; color:#f39c12; border:1px dashed #f39c12; cursor:pointer;" title="クリックして画像を検索・選択">' +
+                  '<span>📷 仮画像</span><br><span style="font-size:9px; color:#ccc; margin-top:4px;">' + safeCard.name + '</span></div>';
+    }
+
+    let swapBtnHtml = isCandidate ? '<button class="mini-btn builder-hover-btn" style="background:#2980b9; margin-top:3px; width:100%;" onclick="openSwapModal(\'' + safeCard.name.replace(/'/g, "\\'") + '\')">🔄 メインと入替</button>' : '';
+    let assignImgBtnHtml = '<button class="mini-btn builder-hover-btn" style="background:#e67e22; margin-top:2px; width:100%; font-size:10px;" onclick="openImageAssignModal(\'' + safeCard.name.replace(/'/g, "\\'") + '\')">🖼️ 画像を変更</button>';
+
+    wrapper.innerHTML = imgHtml +
+        '<div class="card-tags-row">' +
+        '<div class="card-icon-badges">' + badgesHtml + '</div>' +
+        '</div>' +
+        assignImgBtnHtml +
+        swapBtnHtml +
+        '<div style="font-size:10px; margin-top:3px; color:#aaa; word-break:break-all; text-align:center;">' + safeCard.name + '</div>';
+    
+    const imgEl = wrapper.querySelector('img');
+    if (imgEl && safeCard.imageUrl) {
+        imgEl.addEventListener('click', () => openModal(safeCard.imageUrl, safeCard.name));
+    }
+    
+    const placeholderEl = wrapper.querySelector('div[style*="border:1px dashed"]');
+    if (placeholderEl) {
+        placeholderEl.addEventListener('click', () => openImageAssignModal(safeCard.name));
+    }
+
+    return wrapper;
+}
+
+function openImageAssignModal(cardName) {
+    const modal = document.getElementById('imageAssignModal');
+    const titleEl = document.getElementById('imageAssignModalTitle');
+    const resultsContainer = document.getElementById('imageAssignResults');
+
+    if (titleEl) {
+        titleEl.innerHTML = '「' + cardName + '」の画像を選択（候補一覧）' +
+            '<div style="display:flex; gap:6px; margin-top:8px;">' +
+            '<input type="text" id="imageAssignSearchInput" value="' + cardName.replace(/"/g, '&quot;') + '" placeholder="カード名（日本語 または 英語名）" style="flex:1; padding:6px 8px; font-size:12px;">' +
+            '<button class="secondary-btn" id="imageAssignReSearchBtn" style="padding:6px 12px;">🔍 検索</button>' +
+            '</div>';
+
+        const inputEl = document.getElementById('imageAssignSearchInput');
+        const btnEl = document.getElementById('imageAssignReSearchBtn');
+        if (btnEl && inputEl) {
+            btnEl.addEventListener('click', () => {
+                fetchCardCandidatesForAssign(cardName, inputEl.value);
+            });
+            inputEl.addEventListener('keypress', (e) => {
+                if (e.key === 'Enter') fetchCardCandidatesForAssign(cardName, inputEl.value);
+            });
+        }
+    }
+
+    if (resultsContainer) {
+        resultsContainer.innerHTML = '<span class="status-text" style="color:#aaa; grid-column: 1 / -1; text-align:center; padding:20px;">検索中...</span>';
+    }
+    if (modal) modal.style.display = 'flex';
+
+    fetchCardCandidatesForAssign(cardName, cardName);
+}
+
+async function fetchCardCandidatesForAssign(originalName, searchQuery) {
+    const rawTrimmed = String(searchQuery || '').trim();
+    const cleaned = sanitizeSearchKeyword(rawTrimmed);
+    if (!rawTrimmed && !cleaned) return;
+
+    const resultsContainer = document.getElementById('imageAssignResults');
+    if (resultsContainer) {
+        resultsContainer.innerHTML = '<span class="status-text" style="color:#aaa; grid-column: 1 / -1; text-align:center; padding:20px;">検索中...</span>';
+    }
+
+    const candidateQueries = [];
+    if (cleaned) {
+        candidateQueries.push('!"' + cleaned + '" lang:ja');
+        candidateQueries.push(cleaned + ' lang:ja');
+        candidateQueries.push('!"' + cleaned + '"');
+        candidateQueries.push(cleaned);
+    }
+    if (rawTrimmed && rawTrimmed !== cleaned) {
+        candidateQueries.push(rawTrimmed + ' lang:ja');
+        candidateQueries.push(rawTrimmed);
+    }
+
+    for (const q of candidateQueries) {
+        const url = 'https://api.scryfall.com/cards/search?q=' + encodeURIComponent(q) + '&unique=prints';
+        try {
+            const response = await fetch(url);
+            if (response.ok) {
+                const json = await response.json();
+                if (json.data && json.data.length > 0) {
+                    renderImageAssignCandidates(json.data.slice(0, 30), originalName);
+                    return;
+                }
+            }
+        } catch (err) {
+            console.error(err);
+        }
+    }
+
+    if (resultsContainer) {
+        resultsContainer.innerHTML = '<span class="status-text" style="color:#ff6b6b; grid-column: 1 / -1; text-align:center; padding:20px;">該当するカードが見つかりませんでした。<br><span style="font-size:11px; color:#aaa;">上の検索欄に英語名（例: Swords to Plowshares, Swamp）や短いキーワードを入れて再検索してください。</span></span>';
+    }
+}
+
+function renderImageAssignCandidates(items, originalName) {
+    const container = document.getElementById('imageAssignResults');
+    if (!container) return;
+    container.innerHTML = '';
+
+    items.forEach(cardData => {
+        const cardName = cardData.printed_name || cardData.name;
+        const setName = (cardData.set_name || cardData.set || '').toUpperCase();
+        const facesInfo = extractFacesFromScryfall(cardData);
+        const imageUrl = facesInfo.frontImageUrl;
+
+        if (!imageUrl) return;
+
+        const dfcLabel = facesInfo.backFace ? '<br><span style="color:#f1c40f; font-size:9px;">🔄 両面 (' + facesInfo.backFace.name + ')</span>' : '';
+
+        const itemDiv = document.createElement('div');
+        itemDiv.style.cssText = 'background: #252525; border: 1px solid #444; border-radius: 6px; padding: 6px; display: flex; flex-direction: column; align-items: center; cursor: pointer; transition: border-color 0.2s;';
+        
+        itemDiv.innerHTML = '<img src="' + imageUrl + '" alt="' + cardName + '" style="width: 90px; height: 125px; object-fit: cover; border-radius: 4px; margin-bottom: 4px;">' +
+            '<div style="font-size: 10px; color: #ddd; text-align: center; word-break: break-all; line-height: 1.2;">' + cardName + '<br><span style="color: #888; font-size: 9px;">(' + setName + ')</span>' + dfcLabel + '</div>';
+
+        itemDiv.addEventListener('click', () => {
+            assignSelectedImageToCard(originalName, cardData, imageUrl);
+        });
+
+        itemDiv.addEventListener('mouseenter', () => itemDiv.style.borderColor = '#3498db');
+        itemDiv.addEventListener('mouseleave', () => itemDiv.style.borderColor = '#444');
+
+        container.appendChild(itemDiv);
+    });
+}
+
+function applyImageUrlToCardObj(cardObj, targetName, normalizedTargetName, imageUrl, cardData, backFace) {
+    if (!cardObj || typeof cardObj !== 'object') return false;
+    const cName = String(cardObj.name || '');
+    const cNorm = sanitizeSearchKeyword(cName);
+    if (cName === targetName || (normalizedTargetName && cNorm === normalizedTargetName)) {
+        cardObj.imageUrl = imageUrl;
+        cardObj.backFace = backFace ? { ...backFace } : null;
+        if (cardData) {
+            if (cardData.type_line) cardObj.typeLine = cardData.type_line;
+            if (cardData.mana_cost !== undefined) cardObj.manaCost = cardData.mana_cost;
+            if (cardData.cmc !== undefined) cardObj.cmc = cardData.cmc;
+            const oracle = cardData.oracle_text || (cardData.card_faces ? cardData.card_faces.map(f => f.oracle_text).join(' ') : '');
+            if (oracle) cardObj.oracleText = oracle;
+        }
+        return true;
+    }
+    return false;
+}
+
+function assignSelectedImageToCard(originalName, cardData, imageUrl) {
+    const targetName = String(originalName || '').trim();
+    const normalizedTarget = sanitizeSearchKeyword(targetName);
+    if (!targetName || !imageUrl) return;
+
+    const facesInfo = extractFacesFromScryfall(cardData);
+    const backFace = facesInfo.backFace;
+
+    let cache = getCardCache();
+    let existingCached = cache[targetName] || cache[normalizedTarget] || null;
+
+    let typeLine = (cardData && cardData.type_line) || (existingCached && existingCached.typeLine) || '';
+    let oracleText = (cardData && (cardData.oracle_text || (cardData.card_faces ? cardData.card_faces.map(f => f.oracle_text).join(' ') : ''))) || (existingCached && existingCached.oracleText) || '';
+    let manaCost = (cardData && cardData.mana_cost !== undefined ? cardData.mana_cost : (cardData && cardData.card_faces && cardData.card_faces[0] ? cardData.card_faces[0].mana_cost : '')) || (existingCached && existingCached.manaCost) || '';
+    let cmc = (cardData && cardData.cmc !== undefined) ? cardData.cmc : ((existingCached && existingCached.cmc) || 0);
+    let basicLands = ['平地', '島', '沼', '山', '森', 'Plains', 'Island', 'Swamp', 'Mountain', 'Forest'];
+    let isLand = basicLands.includes(targetName) || basicLands.includes(normalizedTarget) || typeLine.toLowerCase().includes('land');
+
+    let baseCard = {
+        uid: (existingCached && existingCached.uid) || ('card_' + Math.random().toString(36).substr(2, 9)),
+        name: targetName,
+        imageUrl: imageUrl,
+        backFace: backFace,
+        typeLine: typeLine,
+        oracleText: oracleText,
+        manaCost: manaCost,
+        cmc: cmc,
+        isLand: isLand,
+        roles: existingCached && Array.isArray(existingCached.roles) ? existingCached.roles : undefined,
+        manaSources: existingCached && Array.isArray(existingCached.manaSources) ? existingCached.manaSources : undefined
+    };
+
+    const safeUpdatedCard = createSafeCardObject(baseCard, targetName);
+    safeUpdatedCard.imageUrl = imageUrl;
+    safeUpdatedCard.backFace = backFace ? { ...backFace } : null;
+
+    cache[targetName] = safeUpdatedCard;
+    if (normalizedTarget && normalizedTarget !== targetName) {
+        cache[normalizedTarget] = { ...safeUpdatedCard, name: normalizedTarget };
+    }
+    saveCardCache(cache);
+
+    if (masterCommander) {
+        applyImageUrlToCardObj(masterCommander, targetName, normalizedTarget, imageUrl, cardData, backFace);
+    }
+    if (Array.isArray(masterDeck)) {
+        masterDeck.forEach(c => applyImageUrlToCardObj(c, targetName, normalizedTarget, imageUrl, cardData, backFace));
+    }
+    if (Array.isArray(candidateDeck)) {
+        candidateDeck.forEach(c => applyImageUrlToCardObj(c, targetName, normalizedTarget, imageUrl, cardData, backFace));
+    }
+    if (Array.isArray(battlefield)) {
+        battlefield.forEach(c => applyImageUrlToCardObj(c, targetName, normalizedTarget, imageUrl, cardData, backFace));
+    }
+    if (Array.isArray(hand)) {
+        hand.forEach(c => applyImageUrlToCardObj(c, targetName, normalizedTarget, imageUrl, cardData, backFace));
+    }
+    if (Array.isArray(library)) {
+        library.forEach(c => applyImageUrlToCardObj(c, targetName, normalizedTarget, imageUrl, cardData, backFace));
+    }
+
+    if (currentDeckId && decksData[currentDeckId]) {
+        if (!decksData[currentDeckId].customCardData) {
+            decksData[currentDeckId].customCardData = {};
+        }
+        const customMap = decksData[currentDeckId].customCardData;
+        [targetName, normalizedTarget].forEach(k => {
+            if (!k) return;
+            const prev = customMap[k] || {};
+            customMap[k] = {
+                ...prev,
+                roles: prev.roles || [...(safeUpdatedCard.roles || [])],
+                manaSources: prev.manaSources || [...(safeUpdatedCard.manaSources || [])],
+                imageUrl: imageUrl,
+                backFace: backFace ? { ...backFace } : null
+            };
+        });
+        saveDecksToStorage();
+    }
+
+    closeImageAssignModal();
+    renderBuilderPreview();
+    renderPlayBoard();
+    showToast('「' + targetName + '」に選択したイラスト' + (backFace ? '（両面）' : '') + 'を割り当てました！');
+}
+
+function closeImageAssignModal() {
+    const modal = document.getElementById('imageAssignModal');
+    if (modal) modal.style.display = 'none';
+}
+
+function renderArchetypeChecker() {
+    const panel = document.getElementById('archetypeCheckerPanel');
+    const grid = document.getElementById('archetypeGrid');
+    if (!panel || !grid) return;
+    grid.innerHTML = '';
+
+    let counts = { land: 0, ramp: 0, draw: 0, removal_single: 0, removal_board: 0, wincon: 0, synergy: 0 };
+    
+    if (masterCommander) {
+        let cmd = createSafeCardObject(masterCommander);
+        let cmdRoles = Array.isArray(cmd.roles) ? cmd.roles : [];
+        cmdRoles.forEach(r => { if (counts[r] !== undefined) counts[r]++; });
+    }
+    (masterDeck || []).forEach(c => {
+        let safeC = createSafeCardObject(c);
+        let cRoles = Array.isArray(safeC.roles) ? safeC.roles : [];
+        cRoles.forEach(r => { if (counts[r] !== undefined) counts[r]++; });
+    });
+
+    let totalCards = (masterCommander ? 1 : 0) + (masterDeck || []).length;
+    const infoEl = document.getElementById('archetypeTotalInfo');
+    if (infoEl) infoEl.innerText = '総枚数: ' + totalCards + '枚';
+
+    for (let key in archetypeConfig) {
+        let conf = archetypeConfig[key];
+        let cnt = counts[key] || 0;
+        let percent = Math.min(Math.round((cnt / conf.max) * 100), 100);
+
+        let item = document.createElement('div');
+        item.className = 'archetype-item';
+        item.innerHTML = '<div class="archetype-item-top">' +
+            '<span>' + roleMeta[key].icon + ' ' + conf.label + '</span>' +
+            '<span class="archetype-item-count">' + cnt + ' <span style="font-size:9px; color:#888;">(推奨：' + conf.min + '-' + conf.max + '枚)</span></span>' +
+            '</div>' +
+            '<div class="archetype-progress">' +
+            '<div class="archetype-progress-fill" style="width: ' + percent + '%; background: ' + (cnt < conf.min ? '#d3202a' : (cnt > conf.max ? '#e67e22' : '#2ecc71')) + ';"></div>' +
+            '</div>';
+        grid.appendChild(item);
+    }
+    panel.style.display = 'flex';
+}
+
+function renderManaCurve(cmcCounts) {
+    const panel = document.getElementById('manaCurvePanel');
+    const barsContainer = document.getElementById('manaCurveBars');
+    if (!panel || !barsContainer) return;
+    barsContainer.innerHTML = '';
+
+    let maxCount = Math.max(...Object.values(cmcCounts), 1);
+    const keys = ['0', '1', '2', '3', '4', '5', '6+'];
+
+    keys.forEach(k => {
+        let cnt = cmcCounts[k];
+        let heightPercent = Math.round((cnt / maxCount) * 90);
+
+        let col = document.createElement('div');
+        col.className = 'curve-bar-col';
+        col.innerHTML = '<div style="font-size:9px; color:#aaa; margin-bottom:2px; text-align:center;">' + (cnt > 0 ? cnt : '') + '</div>' +
+            '<div class="curve-bar" style="height: ' + Math.max(heightPercent, 4) + 'px; background: #3498db; width: 14px; border-radius: 2px 2px 0 0;" title="CMC ' + k + ': ' + cnt + '枚"></div>' +
+            '<div class="curve-label" style="font-size:9px; color:#aaa; margin-top:2px; text-align:center;">' + k + '</div>';
+        barsContainer.appendChild(col);
+    });
+    panel.style.display = 'flex';
+}
+
+let uidCounter = 1;
+function startNewGame() {
+    const validMasterDeck = (masterDeck || []).map(c => createSafeCardObject(c));
+    if (!masterCommander && validMasterDeck.length === 0) {
+        alert('先に「デッキ構築・一覧」タブでデッキを読み込んでください！');
+        switchTab('builder');
+        return;
+    }
+
+    library = validMasterDeck.map((c) => ({ ...createSafeCardObject(c), uid: String(uidCounter++), tapped: false, isFlipped: false, counters: 0, attachedToUid: null }));
+    hand = [];
+    battlefield = [];
+    graveyard = [];
+    topPeekCards = [];
+    commanderInZone = true;
+    commanderCastCount = 0;
+    turnNumber = 1;
+    currentStepIndex = 0;
+    
+    opponentLife = 40;
+    updateOpponentLifeDisplay();
+
+    clearMana();
+
+    shuffleLibrary();
+
+    for (let i = 0; i < 7 && library.length > 0; i++) {
+        let drawn = library.pop();
+        if (drawn) hand.push(createSafeCardObject(drawn));
+    }
+
+    updateCountersDisplay();
+    updateTurnDisplay();
+    renderPlayBoard();
+}
+
+function drawCard() {
+    if (library.length === 0) { alert('山札がありません！'); return; }
+    let card = library.pop();
+    if (card) hand.push(createSafeCardObject(card));
+    renderPlayBoard();
+}
+
+function untapAll() { (battlefield || []).forEach(c => c.tapped = false); renderPlayBoard(); }
+
+function castCommander() {
+    if (!masterCommander) return;
+    commanderInZone = false;
+    let safeCmd = createSafeCardObject(masterCommander);
+    safeCmd.isCommander = true;
+    safeCmd.uid = 'cmd_battle';
+    safeCmd.tapped = false;
+    safeCmd.isFlipped = false;
+    safeCmd.isLand = false;
+    safeCmd.counters = 0;
+    safeCmd.attachedToUid = null;
+    battlefield.push(safeCmd);
+    commanderCastCount++;
+    updateCountersDisplay();
+    renderPlayBoard();
+}
+
+function toggleTapByUid(uid) {
+    const card = (battlefield || []).find(c => c && String(c.uid) === String(uid));
+    if (card) { card.tapped = !card.tapped; renderPlayBoard(); }
+}
+
+function flipBattlefieldCardByUid(uid) {
+    const card = (battlefield || []).find(c => c && String(c.uid) === String(uid));
+    if (!card || !card.backFace) return;
+    card.isFlipped = !card.isFlipped;
+    renderPlayBoard();
+    const disp = getDisplayCardFace(card);
+    showToast('「' + disp.name + '」に裏返しました');
+}
+
+function castSpellFromHand(uid) {
+    const idx = (hand || []).findIndex(c => c && String(c.uid) === String(uid));
+    if (idx !== -1) {
+        const card = hand.splice(idx, 1)[0];
+        if (card) {
+            const safeC = createSafeCardObject(card);
+            safeC.isFlipped = false;
+            graveyard.push(safeC);
+        }
+        renderPlayBoard();
+    }
+}
+
+function returnToLibraryTopFromHand(uid) {
+    const idx = (hand || []).findIndex(c => c && String(c.uid) === String(uid));
+    if (idx !== -1) {
+        const card = hand.splice(idx, 1)[0];
+        if (card) {
+            const safeC = createSafeCardObject(card);
+            safeC.tapped = false;
+            safeC.isFlipped = false;
+            safeC.counters = 0;
+            safeC.attachedToUid = null;
+            library.push(safeC);
+            showToast("「" + safeC.name + "」を山札の一番上に戻しました");
+        }
+        renderPlayBoard();
+    }
+}
+
+function returnToLibraryBottomFromHand(uid) {
+    const idx = (hand || []).findIndex(c => c && String(c.uid) === String(uid));
+    if (idx !== -1) {
+        const card = hand.splice(idx, 1)[0];
+        if (card) {
+            const safeC = createSafeCardObject(card);
+            safeC.tapped = false;
+            safeC.isFlipped = false;
+            safeC.counters = 0;
+            safeC.attachedToUid = null;
+            library.unshift(safeC);
+            showToast("「" + safeC.name + "」を山札の一番下に送りました");
+        }
+        renderPlayBoard();
+    }
+}
+
+function destroyFromBattlefield(uid) {
+    const idx = (battlefield || []).findIndex(c => c && String(c.uid) === String(uid));
+    if (idx !== -1) {
+        const card = battlefield.splice(idx, 1)[0];
+        clearAttachmentsOnTargetLeave(uid);
+        if (card) {
+            let safeC = createSafeCardObject(card);
+            safeC.counters = 0;
+            safeC.attachedToUid = null;
+            safeC.isFlipped = false;
+            if (safeC.isCommander) { 
+                commanderInZone = true; 
+            } else if (!safeC.isToken) { 
+                graveyard.push(safeC); 
+            }
+        }
+        renderPlayBoard();
+    }
+}
+
+function returnToHandFromBattlefield(uid) {
+    const idx = (battlefield || []).findIndex(c => c && String(c.uid) === String(uid));
+    if (idx !== -1) {
+        const card = battlefield.splice(idx, 1)[0];
+        clearAttachmentsOnTargetLeave(uid);
+        if (card) {
+            let safeC = createSafeCardObject(card);
+            safeC.tapped = false;
+            safeC.isFlipped = false;
+            safeC.counters = 0;
+            safeC.attachedToUid = null;
+            if (safeC.isCommander) {
+                commanderInZone = true;
+            } else if (!safeC.isToken) {
+                hand.push(safeC);
+            }
+        }
+        renderPlayBoard();
+    }
+}
+
+function returnToHandFromGraveyard(uid) {
+    const idx = (graveyard || []).findIndex(c => c && String(c.uid) === String(uid));
+    if (idx !== -1) {
+        const card = graveyard.splice(idx, 1)[0];
+        if (card) {
+            const safeC = createSafeCardObject(card);
+            safeC.isFlipped = false;
+            hand.push(safeC);
+        }
+        renderPlayBoard();
+    }
+}
+
+function handleDragStart(e, uid) {
+    draggedCardUid = String(uid);
+    e.dataTransfer.setData('text/plain', String(uid));
+    setTimeout(() => e.target.classList.add('dragging'), 0);
+}
+
+function handleDragEnd(e) {
+    e.target.classList.remove('dragging');
+    document.querySelectorAll('.card-wrapper').forEach(el => el.classList.remove('drag-over'));
+    draggedCardUid = null;
+}
+
+function handleDragOver(e, targetUid) { e.preventDefault(); e.currentTarget.classList.add('drag-over'); }
+function handleDragLeave(e) { e.currentTarget.classList.remove('drag-over'); }
+
+function dropOnCard(e, targetUid, isLandRow) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!draggedCardUid || draggedCardUid === String(targetUid)) return;
+
+    let card = null;
+    let hIdx = (hand || []).findIndex(c => c && String(c.uid) === draggedCardUid);
+    if (hIdx !== -1) { card = hand.splice(hIdx, 1)[0]; if (card) card.tapped = false; }
+    else {
+        let bIdx = (battlefield || []).findIndex(c => c && String(c.uid) === draggedCardUid);
+        if (bIdx !== -1) { card = battlefield.splice(bIdx, 1)[0]; }
+    }
+
+    if (card) {
+        let safeC = createSafeCardObject(card);
+        safeC.isLand = isLandRow;
+        let targetIdx = (battlefield || []).findIndex(c => c && String(c.uid) === String(targetUid));
+        if (targetIdx !== -1) { battlefield.splice(targetIdx, 0, safeC); }
+        else { battlefield.push(safeC); }
+        renderPlayBoard();
+    }
+}
+
+function dropToBattlefieldRow(e, isLandRow) {
+    e.preventDefault();
+    if (!draggedCardUid) return;
+
+    let card = null;
+    let hIdx = (hand || []).findIndex(c => c && String(c.uid) === draggedCardUid);
+    if (hIdx !== -1) { card = hand.splice(hIdx, 1)[0]; if (card) card.tapped = false; }
+    else {
+        let bIdx = (battlefield || []).findIndex(c => c && String(c.uid) === draggedCardUid);
+        if (bIdx !== -1) { card = battlefield.splice(bIdx, 1)[0]; }
+    }
+
+    if (card) { 
+        let safeC = createSafeCardObject(card);
+        safeC.isLand = isLandRow; 
+        battlefield.push(safeC); 
+        renderPlayBoard(); 
+    }
+}
+
+function dropToZone(e, targetZone) {
+    e.preventDefault();
+    if (!draggedCardUid) return;
+
+    let card = null;
+    let hIdx = (hand || []).findIndex(c => c && String(c.uid) === draggedCardUid);
+    if (hIdx !== -1) card = hand.splice(hIdx, 1)[0];
+
+    let bIdx = (battlefield || []).findIndex(c => c && String(c.uid) === draggedCardUid);
+    if (bIdx !== -1) {
+        card = battlefield.splice(bIdx, 1)[0];
+        clearAttachmentsOnTargetLeave(draggedCardUid);
+    }
+
+    let gIdx = (graveyard || []).findIndex(c => c && String(c.uid) === draggedCardUid);
+    if (gIdx !== -1) card = graveyard.splice(gIdx, 1)[0];
+
+    if (card) {
+        let safeC = createSafeCardObject(card);
+        safeC.counters = 0;
+        safeC.attachedToUid = null;
+        safeC.isFlipped = false;
+        if (targetZone === 'hand') { 
+            safeC.tapped = false; 
+            if (safeC.isCommander) {
+                commanderInZone = true;
+            } else if (!safeC.isToken) {
+                hand.push(safeC); 
+            }
+        }
+        else if (targetZone === 'graveyard') {
+            if (safeC.isCommander) { 
+                commanderInZone = true; 
+            } else if (!safeC.isToken) { 
+                graveyard.push(safeC); 
+            }
+        }
+    }
+    renderPlayBoard();
+}
+
+function buildCardVisualHtml(safeCard, enableTokenTap = false) {
+    const disp = getDisplayCardFace(safeCard);
+    if (disp.imageUrl) {
+        return '<img src="' + disp.imageUrl + '" draggable="false" alt="' + disp.name + '">';
+    }
+    if (safeCard.isToken) {
+        const tapStyle = enableTokenTap ? 'cursor:pointer;' : '';
+        const tapTitle = enableTokenTap ? ' title="クリックでタップ/アンタップ"' : '';
+        return '<div class="token-visual-box" style="width:110px; height:153px; background:linear-gradient(135deg, #2c3e50, #1a252f); border-radius:6px; display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center; padding:6px; box-sizing:border-box; font-size:11px; color:#f1c40f; border:1px solid #f1c40f; ' + tapStyle + '"' + tapTitle + '>' +
+               '<span style="font-size:9px; background:#f1c40f; color:#000; padding:1px 5px; border-radius:3px; font-weight:bold; margin-bottom:6px;">TOKEN</span>' +
+               '<b style="font-size:12px; color:#fff; word-break:break-all;">' + disp.name + '</b></div>';
+    }
+    return '<div style="width:110px; height:153px; background:#222; border-radius:6px; display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center; padding:6px; box-sizing:border-box; font-size:11px; color:#ff6b6b; border:1px dashed #555;">画像なし<br><span style="font-size:9px; color:#aaa; margin-top:4px;">' + disp.name + '</span></div>';
+}
+
+function createBattlefieldCardElement(safeCard, isAttachedChild = false, hostName = '') {
+    const disp = getDisplayCardFace(safeCard);
+    const div = document.createElement('div');
+    div.className = 'card-wrapper battlefield-card ' + (safeCard.tapped ? 'tapped' : '') + (isAttachedChild ? ' attached-under-card' : '');
+    div.draggable = true;
+    div.addEventListener('dragstart', (e) => handleDragStart(e, safeCard.uid));
+    div.addEventListener('dragend', handleDragEnd);
+    div.addEventListener('dragover', (e) => handleDragOver(e, safeCard.uid));
+    div.addEventListener('dragleave', handleDragLeave);
+    div.addEventListener('drop', (e) => dropOnCard(e, safeCard.uid, safeCard.isLand));
+
+    // 長押しクリックで操作ボタンを表示/トグルする処理
+    let pressTimer = null;
+    let longPressTriggered = false;
+    let suppressNextClick = false;
+
+    const clearPressTimer = () => {
+        if (pressTimer !== null) {
+            clearTimeout(pressTimer);
+            pressTimer = null;
+        }
+    };
+
+    div.addEventListener('pointerdown', (e) => {
+        if (e.target && e.target.closest('.card-mini-actions')) return;
+        longPressTriggered = false;
+        clearPressTimer();
+        pressTimer = setTimeout(() => {
+            longPressTriggered = true;
+            suppressNextClick = true;
+            div.classList.toggle('actions-visible');
+            if (div.classList.contains('actions-visible')) {
+                showToast('「' + disp.name + '」の操作ボタンを表示しました（もう一度長押しで隠す）');
+            }
+        }, 450);
+    });
+
+    div.addEventListener('pointerup', () => {
+        clearPressTimer();
+        if (longPressTriggered) {
+            setTimeout(() => { suppressNextClick = false; }, 100);
+        }
+    });
+
+    div.addEventListener('pointercancel', clearPressTimer);
+    div.addEventListener('pointerleave', clearPressTimer);
+
+    div.addEventListener('click', (e) => {
+        if (suppressNextClick) {
+            e.preventDefault();
+            e.stopPropagation();
+            suppressNextClick = false;
+        }
+    }, true);
+
+    let imgHtml = buildCardVisualHtml(safeCard, true);
+
+    let statusBadgesHtml = '';
+    if (safeCard.isFlipped && safeCard.backFace) {
+        statusBadgesHtml += '<div style="background:#f39c12; color:#000; font-size:9px; font-weight:bold; padding:1px 6px; border-radius:4px; margin-top:2px;">🔄 裏面表示中</div>';
+    }
+    if (safeCard.counters > 0) {
+        statusBadgesHtml += '<div style="background:#9b59b6; color:#fff; font-size:10px; font-weight:bold; padding:1px 6px; border-radius:10px; margin-top:2px;">カウンター: ' + safeCard.counters + '</div>';
+    }
+    if (isAttachedChild) {
+        statusBadgesHtml += '<div style="background:#16a085; color:#fff; font-size:9px; font-weight:bold; padding:1px 5px; border-radius:4px; margin-top:2px; text-align:center; word-break:break-all;">📎 ' + (hostName || '装着先') + 'の下</div>';
+    }
+
+    div.innerHTML = imgHtml +
+        statusBadgesHtml +
+        '<div style="font-size:10px; margin-top:3px; color:#aaa; word-break:break-all; text-align:center;">' + disp.name + '</div>';
+
+    const imgEl = div.querySelector('img');
+    if (imgEl) {
+        imgEl.title = "クリックでタップ/アンタップ（長押しでボタン表示切替）";
+        imgEl.addEventListener('click', (e) => { 
+            e.stopPropagation(); 
+            toggleTapByUid(safeCard.uid); 
+        });
+    }
+
+    const tokenBoxEl = div.querySelector('.token-visual-box');
+    if (tokenBoxEl) {
+        tokenBoxEl.title = "クリックでタップ/アンタップ（長押しでボタン表示切替）";
+        tokenBoxEl.addEventListener('click', (e) => {
+            e.stopPropagation();
+            toggleTapByUid(safeCard.uid);
+        });
+    }
+
+    // 裏返しボタン行（両面カードの場合に表示、未登録カードの場合は画像検索・両面登録へ誘導）
+    if (!safeCard.isToken) {
+        const flipRow = document.createElement('div');
+        flipRow.className = 'card-mini-actions';
+        flipRow.style.marginTop = '2px';
+
+        if (safeCard.backFace) {
+            const btnFlip = document.createElement('button');
+            btnFlip.className = 'mini-btn';
+            btnFlip.style.background = '#f39c12';
+            btnFlip.style.color = '#000';
+            btnFlip.style.fontWeight = 'bold';
+            btnFlip.innerText = safeCard.isFlipped ? '🔄 表面へ' : '🔄 裏返す';
+            btnFlip.title = safeCard.isFlipped ? ('表面（' + safeCard.name + '）に戻す') : ('裏面（' + safeCard.backFace.name + '）に裏返す');
+            btnFlip.addEventListener('click', (e) => {
+                e.stopPropagation();
+                flipBattlefieldCardByUid(safeCard.uid);
+            });
+            flipRow.appendChild(btnFlip);
+        } else {
+            const btnSetDfc = document.createElement('button');
+            btnSetDfc.className = 'mini-btn';
+            btnSetDfc.style.background = '#444';
+            btnSetDfc.style.color = '#ccc';
+            btnSetDfc.innerText = '🔄 両面設定';
+            btnSetDfc.title = '両面カードを検索して裏面データを登録します';
+            btnSetDfc.addEventListener('click', (e) => {
+                e.stopPropagation();
+                openImageAssignModal(safeCard.name);
+            });
+            flipRow.appendChild(btnSetDfc);
+        }
+        div.appendChild(flipRow);
+    }
+
+    // カウンター増減バー
+    const counterRow = document.createElement('div');
+    counterRow.className = 'card-mini-actions';
+    counterRow.style.marginTop = '2px';
+
+    const btnCntMinus = document.createElement('button');
+    btnCntMinus.className = 'mini-btn';
+    btnCntMinus.innerText = '-カ';
+    btnCntMinus.title = 'カウンターを1減らす';
+    btnCntMinus.addEventListener('click', (e) => {
+        e.stopPropagation();
+        adjustCardCounter(safeCard.uid, -1);
+    });
+
+    const btnCntPlus = document.createElement('button');
+    btnCntPlus.className = 'mini-btn';
+    btnCntPlus.style.background = '#8e44ad';
+    btnCntPlus.innerText = '+カ (' + safeCard.counters + ')';
+    btnCntPlus.title = 'カウンターを1増やす';
+    btnCntPlus.addEventListener('click', (e) => {
+        e.stopPropagation();
+        adjustCardCounter(safeCard.uid, 1);
+    });
+
+    counterRow.appendChild(btnCntMinus);
+    counterRow.appendChild(btnCntPlus);
+    div.appendChild(counterRow);
+
+    // 装着・解除ボタン行
+    const attachRow = document.createElement('div');
+    attachRow.className = 'card-mini-actions';
+    attachRow.style.marginTop = '2px';
+
+    const btnAttach = document.createElement('button');
+    btnAttach.className = 'mini-btn';
+    btnAttach.style.background = '#16a085';
+    btnAttach.innerText = '📎 装着';
+    btnAttach.title = '他のカードにくっつける';
+    btnAttach.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openAttachModal(safeCard.uid);
+    });
+    attachRow.appendChild(btnAttach);
+
+    if (safeCard.attachedToUid) {
+        const btnDetach = document.createElement('button');
+        btnDetach.className = 'mini-btn';
+        btnDetach.style.background = '#d35400';
+        btnDetach.innerText = '📎 解除';
+        btnDetach.title = '装着を解除する';
+        btnDetach.addEventListener('click', (e) => {
+            e.stopPropagation();
+            detachCard(safeCard.uid);
+        });
+        attachRow.appendChild(btnDetach);
+    }
+    div.appendChild(attachRow);
+
+    const actionsDiv = document.createElement('div');
+    actionsDiv.className = 'card-mini-actions';
+
+    if (disp.imageUrl) {
+        const btnZoom = document.createElement('button');
+        btnZoom.className = 'mini-btn';
+        btnZoom.innerText = '🔍拡大';
+        btnZoom.addEventListener('click', (e) => {
+            e.stopPropagation();
+            openModal(disp.imageUrl, disp.name);
+        });
+        actionsDiv.appendChild(btnZoom);
+    }
+
+    const btnDest = document.createElement('button');
+    btnDest.className = 'mini-btn';
+    btnDest.innerText = safeCard.isCommander ? '統率者領域' : (safeCard.isToken ? '消滅' : '墓地');
+    btnDest.addEventListener('click', (e) => {
+        e.stopPropagation();
+        destroyFromBattlefield(safeCard.uid);
+    });
+
+    const btnHand = document.createElement('button');
+    btnHand.className = 'mini-btn';
+    btnHand.innerText = safeCard.isCommander ? '領域(手札)' : (safeCard.isToken ? '消滅' : '手札');
+    btnHand.addEventListener('click', (e) => {
+        e.stopPropagation();
+        returnToHandFromBattlefield(safeCard.uid);
+    });
+
+    actionsDiv.appendChild(btnDest);
+    actionsDiv.appendChild(btnHand);
+    div.appendChild(actionsDiv);
+
+    return div;
+}
+
+function renderPlayBoard() {
+    const cmdZone = document.getElementById('playCommanderZone');
+    if (!cmdZone) return;
+    cmdZone.innerHTML = '';
+    
+    if (masterCommander && typeof masterCommander === 'object' && commanderInZone) {
+        const safeCmd = createSafeCardObject(masterCommander);
+        safeCmd.isCommander = true;
+        const div = document.createElement('div');
+        div.className = 'card-wrapper';
+        div.draggable = true;
+        div.addEventListener('dragstart', (e) => handleDragStart(e, 'cmd'));
+        div.addEventListener('dragend', handleDragEnd);
+
+        let imgHtml = buildCardVisualHtml(safeCmd, false);
+
+        div.innerHTML = imgHtml +
+            '<div class="card-tags-row"></div>' +
+            '<div style="font-size:10px; margin-top:3px; color:#aaa; word-break:break-all; text-align:center;">' + safeCmd.name + '</div>';
+        
+        const imgEl = div.querySelector('img');
+        if (imgEl && safeCmd.imageUrl) imgEl.addEventListener('click', () => openModal(safeCmd.imageUrl, safeCmd.name));
+
+        const actions = document.createElement('div');
+        actions.className = 'card-mini-actions';
+        const btn = document.createElement('button');
+        btn.className = 'mini-btn';
+        btn.innerText = '戦場に出す';
+        btn.addEventListener('click', castCommander);
+        actions.appendChild(btn);
+        div.appendChild(actions);
+
+        cmdZone.appendChild(div);
+    } else if (masterCommander) {
+        cmdZone.innerHTML = '<span class="status-text">戦場に出ています</span>';
+    }
+
+    const nonLandZone = document.getElementById('battlefieldNonLand');
+    const landZone = document.getElementById('battlefieldLand');
+    if (nonLandZone) nonLandZone.innerHTML = '';
+    if (landZone) landZone.innerHTML = '';
+
+    battlefield = (battlefield || []).map(c => createSafeCardObject(c));
+
+    // ホストごとに装着されたカード一覧をマップ化
+    const childrenByHost = {};
+    battlefield.forEach(c => {
+        if (c.attachedToUid) {
+            const key = String(c.attachedToUid);
+            if (!childrenByHost[key]) childrenByHost[key] = [];
+            childrenByHost[key].push(c);
+        }
+    });
+
+    const existingUids = new Set(battlefield.map(c => String(c.uid)));
+    const topLevelCards = battlefield.filter(c => !c.attachedToUid || !existingUids.has(String(c.attachedToUid)));
+
+    topLevelCards.forEach((card) => {
+        const safeCard = createSafeCardObject(card);
+        const attachedChildren = childrenByHost[String(safeCard.uid)] || [];
+
+        const hostEl = createBattlefieldCardElement(safeCard, false, '');
+
+        if (attachedChildren.length > 0) {
+            const stackContainer = document.createElement('div');
+            stackContainer.className = 'host-stack-container';
+
+            const totalChildren = attachedChildren.length;
+
+            hostEl.style.position = 'relative';
+            hostEl.style.zIndex = String(totalChildren + 1);
+            stackContainer.appendChild(hostEl);
+
+            attachedChildren.forEach((child, idx) => {
+                const safeChild = createSafeCardObject(child);
+                const childEl = createBattlefieldCardElement(safeChild, true, getDisplayCardFace(safeCard).name);
+                childEl.style.position = 'relative';
+                childEl.style.zIndex = String(totalChildren - idx);
+                childEl.style.marginTop = '-160px';
+                childEl.style.marginLeft = ((idx + 1) * 8) + 'px';
+                childEl.style.borderColor = '#16a085';
+                stackContainer.appendChild(childEl);
+            });
+
+            if (safeCard.isLand && landZone) landZone.appendChild(stackContainer);
+            else if (nonLandZone) nonLandZone.appendChild(stackContainer);
+        } else {
+            if (safeCard.isLand && landZone) landZone.appendChild(hostEl);
+            else if (nonLandZone) nonLandZone.appendChild(hostEl);
+        }
+    });
+
+    const handZone = document.getElementById('playHandZone');
+    if (handZone) {
+        handZone.innerHTML = '';
+        hand = (hand || []).map(c => createSafeCardObject(c));
+        hand.forEach((card) => {
+            const safeCard = createSafeCardObject(card);
+            const div = document.createElement('div');
+            div.className = 'card-wrapper';
+            div.draggable = true;
+            div.addEventListener('dragstart', (e) => handleDragStart(e, safeCard.uid));
+            div.addEventListener('dragend', handleDragEnd);
+
+            let imgHtml = buildCardVisualHtml(safeCard, false);
+
+            div.innerHTML = imgHtml +
+                '<div class="card-tags-row"></div>' +
+                '<div style="font-size:10px; margin-top:3px; color:#aaa; word-break:break-all; text-align:center;">' + safeCard.name + '</div>';
+
+            const imgEl = div.querySelector('img');
+            if (imgEl && safeCard.imageUrl) imgEl.addEventListener('click', () => openModal(safeCard.imageUrl, safeCard.name));
+
+            const actionsDiv = document.createElement('div');
+            actionsDiv.className = 'card-mini-actions';
+
+            const btnCast = document.createElement('button');
+            btnCast.className = 'mini-btn';
+            btnCast.style.width = '100%';
+            btnCast.innerText = '✨ 唱える';
+            btnCast.addEventListener('click', () => castSpellFromHand(safeCard.uid));
+
+            actionsDiv.appendChild(btnCast);
+            div.appendChild(actionsDiv);
+
+            const deckReturnRow = document.createElement('div');
+            deckReturnRow.className = 'card-mini-actions';
+            deckReturnRow.style.marginTop = '2px';
+
+            const btnTop = document.createElement('button');
+            btnTop.className = 'mini-btn';
+            btnTop.style.background = '#2980b9';
+            btnTop.innerText = '山札上';
+            btnTop.title = '山札の一番上に戻す';
+            btnTop.addEventListener('click', () => returnToLibraryTopFromHand(safeCard.uid));
+
+            const btnBottom = document.createElement('button');
+            btnBottom.className = 'mini-btn';
+            btnBottom.style.background = '#8e44ad';
+            btnBottom.innerText = '山札下';
+            btnBottom.title = '山札の一番下に送る';
+            btnBottom.addEventListener('click', () => returnToLibraryBottomFromHand(safeCard.uid));
+
+            deckReturnRow.appendChild(btnTop);
+            deckReturnRow.appendChild(btnBottom);
+            div.appendChild(deckReturnRow);
+
+            handZone.appendChild(div);
+        });
+    }
+
+    const gyZone = document.getElementById('playGraveyardZone');
+    if (gyZone) {
+        gyZone.innerHTML = '';
+        graveyard = (graveyard || []).map(c => createSafeCardObject(c));
+        graveyard.forEach((card) => {
+            const safeCard = createSafeCardObject(card);
+            const div = document.createElement('div');
+            div.className = 'card-wrapper';
+            div.draggable = true;
+            div.addEventListener('dragstart', (e) => handleDragStart(e, safeCard.uid));
+            div.addEventListener('dragend', handleDragEnd);
+
+            let imgHtml = buildCardVisualHtml(safeCard, false);
+
+            div.innerHTML = imgHtml +
+                '<div class="card-tags-row"></div>' +
+                '<div style="font-size:10px; margin-top:3px; color:#aaa; word-break:break-all; text-align:center;">' + safeCard.name + '</div>';
+
+            const imgEl = div.querySelector('img');
+            if (imgEl && safeCard.imageUrl) imgEl.addEventListener('click', () => openModal(safeCard.imageUrl, safeCard.name));
+
+            const actionsDiv = document.createElement('div');
+            actionsDiv.className = 'card-mini-actions';
+
+            const btnRet = document.createElement('button');
+            btnRet.className = 'mini-btn';
+            btnRet.innerText = '回収';
+            btnRet.addEventListener('click', () => returnToHandFromGraveyard(safeCard.uid));
+
+            actionsDiv.appendChild(btnRet);
+            div.appendChild(actionsDiv);
+            gyZone.appendChild(div);
+        });
+    }
+
+    if (document.getElementById('playDeckCount')) document.getElementById('playDeckCount').innerText = '山札残り: ' + library.length + '枚';
+    if (document.getElementById('battlefieldCount')) document.getElementById('battlefieldCount').innerText = '(' + battlefield.length + ')';
+    if (document.getElementById('handCount')) document.getElementById('handCount').innerText = '(' + hand.length + ')';
+    if (document.getElementById('graveyardCount')) document.getElementById('graveyardCount').innerText = '(' + graveyard.length + ')';
+}
