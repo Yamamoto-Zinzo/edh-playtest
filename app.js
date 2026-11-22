@@ -1777,11 +1777,30 @@ function renderManabaseChecker(allCards) {
         });
     }
 
+    let symbolCounts = { w: 0, u: 0, b: 0, r: 0, g: 0 };
     let sourceCounts = { w: 0, u: 0, b: 0, r: 0, g: 0 };
     let allDeckCards = [cmd, ...((allCards || []).map(c => createSafeCardObject(c)))];
+
     allDeckCards.forEach(c => {
         let safeC = createSafeCardObject(c);
-        if (safeC && Array.isArray(safeC.manaSources)) {
+
+        // カードのマナコスト文字列から各色シンボル数を集計
+        let costStr = String(safeC.manaCost || '').toLowerCase();
+        let symMatches = costStr.match(/\{[^}]+\}/g);
+        if (symMatches) {
+            symMatches.forEach(token => {
+                ['w', 'u', 'b', 'r', 'g'].forEach(colorKey => {
+                    // {u}, {2/u}, {u/p} などの色要素を含むシンボルをカウント
+                    const re = new RegExp('(^|[^a-z])' + colorKey + '([^a-z]|$)');
+                    if (re.test(token.replace(/[\{\}]/g, ''))) {
+                        symbolCounts[colorKey]++;
+                    }
+                });
+            });
+        }
+
+        // マナソース枚数の集計
+        if (Array.isArray(safeC.manaSources)) {
             if (safeC.manaSources.includes('source_w')) sourceCounts.w++;
             if (safeC.manaSources.includes('source_u')) sourceCounts.u++;
             if (safeC.manaSources.includes('source_b')) sourceCounts.b++;
@@ -1796,8 +1815,9 @@ function renderManabaseChecker(allCards) {
     for (let c in colorLabels) {
         let cmdReq = cmdColors[c];
         let srcCount = sourceCounts[c];
+        let symCount = symbolCounts[c];
 
-        if (cmdReq === 0) continue;
+        if (cmdReq === 0 && symCount === 0) continue;
 
         displayedCount++;
         let targetRecommended = 12;
@@ -1809,8 +1829,8 @@ function renderManabaseChecker(allCards) {
             '<span style="font-weight:bold; color:#fff;">' + colorLabels[c] + '</span>' +
             '<span style="color: ' + (isOk ? '#2ecc71' : '#d3202a') + '; font-weight:bold;">' + (isOk ? '✅ 適正' : '⚠️ 要ソース') + '</span>' +
             '</div>' +
-            '<div style="font-size:10px; color:#aaa; line-height:1.2;">' +
-            'ソース: <b>' + srcCount + '枚</b> (推奨:' + targetRecommended + '~)' +
+            '<div style="font-size:10px; color:#ccc; line-height:1.35;">' +
+            'シンボル: <b>' + symCount + '個</b> ／ ソース: <b>' + srcCount + '枚</b> <span style="color:#888;">(推奨:' + targetRecommended + '~)</span>' +
             '</div>';
         grid.appendChild(item);
     }
@@ -1818,7 +1838,6 @@ function renderManabaseChecker(allCards) {
     if (displayedCount === 0) panel.style.display = 'none';
     else panel.style.display = 'flex';
 }
-
 function createCardWrapperElement(card, isCandidate = false) {
     const wrapper = document.createElement('div');
     wrapper.className = 'card-wrapper';
