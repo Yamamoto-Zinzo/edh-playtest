@@ -19,6 +19,7 @@
         <div class="tab-buttons">
             <button class="tab-btn active" id="tabBuilder">🧱 デッキ構築・一覧</button>
             <button class="tab-btn" id="tabPlay">🎴 一人回し (テストプレイ)</button>
+            <button class="tab-btn" id="tabPrice">💴 価格調査</button>
         </div>
     </header>
 
@@ -282,6 +283,136 @@
         </div>
     </div>
 
+    <!-- 3. 価格調査画面（WONDER のショップ価格サーチ。server.js の中継が必要） -->
+    <div class="view-container" id="viewPrice">
+        <div class="price-page">
+            <form id="priceForm" class="panel search-panel">
+                <div class="search-grid">
+                    <div class="col-input">
+                        <div class="label-row">
+                            <label for="priceCards">カードリスト</label>
+                            <span class="pill" id="priceLineCount">0 種</span>
+                        </div>
+                        <textarea id="priceCards" rows="9" spellcheck="false" placeholder="4 稲妻&#10;Counterspell x2&#10;思考囲い&#10;# 先頭が # の行は無視されます"></textarea>
+                        <p class="hint">1 行に 1 枚。「4 稲妻」「Counterspell x2」のように枚数を指定できます。日本語名・英語名どちらでも可（完全一致）。</p>
+                        <div class="input-actions">
+                            <button type="button" class="secondary-btn small" id="priceFromDeck" title="デッキ構築画面のメインデッキをカードリストに入れます">📋 デッキリストを読み込む</button>
+                            <button type="button" class="secondary-btn small" id="priceClear">クリア</button>
+                        </div>
+                    </div>
+
+                    <div class="col-options">
+                        <div class="opt-group">
+                            <div class="opt-title">言語</div>
+                            <div class="segmented" id="priceLangs">
+                                <label><input type="radio" name="priceLang" value="JPN" checked><span>日本語</span></label>
+                                <label><input type="radio" name="priceLang" value="ENG"><span>英語</span></label>
+                                <label><input type="radio" name="priceLang" value=""><span>問わない</span></label>
+                            </div>
+                        </div>
+
+                        <div class="opt-group">
+                            <div class="opt-title">状態</div>
+                            <div class="inline">
+                                <select id="priceStateGt">
+                                    <option value="">すべて</option>
+                                    <option value="GM">GM</option>
+                                    <option value="MT">MT</option>
+                                    <option value="NM" selected>NM</option>
+                                    <option value="EX">EX</option>
+                                    <option value="VG">VG</option>
+                                    <option value="GD">GD</option>
+                                    <option value="PR">PR</option>
+                                </select>
+                                <span class="muted">以上 〜</span>
+                                <select id="priceStateLt">
+                                    <option value="">すべて</option>
+                                    <option value="GM">GM</option>
+                                    <option value="MT">MT</option>
+                                    <option value="NM">NM</option>
+                                    <option value="EX">EX</option>
+                                    <option value="VG">VG</option>
+                                    <option value="GD">GD</option>
+                                    <option value="PR">PR</option>
+                                </select>
+                                <span class="muted">以下</span>
+                            </div>
+                            <label class="switch"><input type="checkbox" id="priceStateEx"><span class="track"></span><span>状態「不明」も含める</span></label>
+                        </div>
+
+                        <div class="opt-group">
+                            <div class="opt-title">絞り込み</div>
+                            <div class="switches">
+                                <label class="switch"><input type="checkbox" id="priceStockOnly" checked><span class="track"></span><span>在庫ありのみ</span></label>
+                                <label class="switch"><input type="checkbox" id="priceNoFoil"><span class="track"></span><span>FOIL を除外</span></label>
+                                <label class="switch"><input type="checkbox" id="priceNoPlayed"><span class="track"></span><span>プレイドを除外</span></label>
+                                <label class="switch"><input type="checkbox" id="priceNoSpecial"><span class="track"></span><span>限定仕様を除外</span></label>
+                            </div>
+                        </div>
+
+                        <div class="opt-group">
+                            <div class="opt-title">表示件数 / カード</div>
+                            <select id="priceShowCount">
+                                <option value="5">5 件</option>
+                                <option value="10" selected>10 件</option>
+                                <option value="20">20 件</option>
+                                <option value="50">50 件</option>
+                                <option value="0">すべて</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="notice" role="note">
+                    <span class="ico" aria-hidden="true">ℹ️</span>
+                    <div>
+                        <strong>送料・支払手数料は含みません。</strong>
+                        比較・合計はすべてカードの商品代のみです。送料は各ショップのサイトで確認してください。
+                    </div>
+                </div>
+
+                <div class="actions">
+                    <button type="submit" class="primary-btn" id="priceRun"><span class="spinner small hidden" aria-hidden="true"></span><span id="priceRunLabel">価格を調べる</span></button>
+                    <span id="priceStatus" class="status" role="status"></span>
+                    <a class="secondary-btn small" href="https://wonder.wisdom-guild.net/" target="_blank" rel="noopener">WONDER を開く</a>
+                </div>
+            </form>
+
+            <section id="priceLoading" class="panel loading hidden" aria-live="polite">
+                <div class="loading-head">
+                    <span class="spinner" aria-hidden="true"></span>
+                    <div class="loading-text">
+                        <h2>価格を調べています…</h2>
+                        <p class="muted"><span id="priceLoadingCurrent">準備中</span></p>
+                    </div>
+                    <div class="loading-count"><span id="priceLoadingDone">0</span><span class="muted"> / <span id="priceLoadingTotal">0</span> 種</span></div>
+                </div>
+                <div class="progress big" aria-hidden="true"><div class="bar striped" id="priceProgressBar"></div></div>
+                <ul class="loading-list" id="priceLoadingList"></ul>
+                <p class="hint top-gap">WONDER への負荷を抑えるため、1 ページごとに 2 秒以上間隔を空けて取得しています。</p>
+            </section>
+
+            <section id="priceResults" class="hidden">
+                <div class="result-meta" id="priceResultMeta"></div>
+                <div class="kpis" id="priceKpis"></div>
+                <div class="verdict" id="priceVerdict"></div>
+
+                <nav class="price-tabs" id="priceTabs">
+                    <button type="button" data-tab="matrix" class="active">ショップ比較</button>
+                    <button type="button" data-tab="plan">最安の買い方</button>
+                    <button type="button" data-tab="details">カード別詳細</button>
+                </nav>
+                <section id="priceTabMatrix" class="price-tab-panel panel"></section>
+                <section id="priceTabPlan" class="price-tab-panel hidden"></section>
+                <section id="priceTabDetails" class="price-tab-panel hidden"></section>
+            </section>
+
+            <footer class="price-footer">
+                <p>データ元: <a href="https://wonder.wisdom-guild.net/" target="_blank" rel="noopener">Wisdom Guild / WONDER</a> ショップ価格サーチ。価格・在庫は WONDER の最終チェック時点のもので、実際のショップ表示と異なる場合があります。表示する価格・合計はすべて商品代のみで、送料・支払手数料は含みません。カード画像は <a href="https://scryfall.com/" target="_blank" rel="noopener">Scryfall</a> から取得しています。この画面は人が操作したときだけ検索を行う個人利用を想定しています。</p>
+            </footer>
+        </div>
+    </div>
+
     <!-- トークン生成モーダル -->
     <div class="modal-overlay" id="tokenModal">
         <div class="modal-card sm">
@@ -505,6 +636,8 @@
     <script src="js/play.js"></script>
     <script src="js/play-modals.js"></script>
     <script src="js/play-board.js"></script>
+    <script src="js/price-search.js"></script>
+    <script src="js/price-search-ui.js"></script>
     <script src="js/main.js"></script>
 </body>
 </html>
