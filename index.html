@@ -2,586 +2,1138 @@
 <html lang="ja">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>EDH デッキ構築 ＆ 一人回しツール</title>
     <!-- マナシンボル用フォント (Mana Font) -->
-    <link rel="stylesheet" href="//cdn.jsdelivr.net/npm/mana-font@latest/css/mana.min.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/mana-font@latest/css/mana.min.css">
     <style>
         :root {
-            --bg-color: #121212;
-            --panel-bg: #1e1e1e;
-            --border-color: #333;
-            --text-main: #e0e0e0;
-            --text-muted: #888;
-            --accent-color: #3498db;
-            --accent-hover: #2980b9;
-            --danger-color: #e74c3c;
-            --success-color: #2ecc71;
+            --bg: #0d0f14;
+            --surface: #151821;
+            --surface-2: #1c202b;
+            --surface-3: #262b38;
+            --border: #2a3040;
+            --border-strong: #3d4558;
+            --text: #e8eaf0;
+            --text-dim: #b3bac8;
+            --muted: #7f8799;
+            --accent: #5b8cff;
+            --accent-strong: #7aa2ff;
+            --accent-soft: rgba(91, 140, 255, 0.16);
+            --gold: #e2b84d;
+            --gold-soft: rgba(226, 184, 77, 0.14);
+            --danger: #ef6464;
+            --danger-soft: rgba(239, 100, 100, 0.14);
+            --success: #3ecf8e;
+            --warn: #f0a23b;
+            --radius: 10px;
+            --radius-sm: 6px;
+            --card-w: 110px;
+            --card-h: calc(var(--card-w) * 1.391);
+            --shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+
+            /* app.js 内のインラインスタイルが参照する旧変数名 */
+            --bg-color: var(--bg);
+            --panel-bg: var(--surface);
+            --border-color: var(--border);
+            --text-main: var(--text);
+            --text-muted: var(--muted);
+            --accent-color: var(--accent);
+            --accent-hover: var(--accent-strong);
+            --danger-color: var(--danger);
+            --success-color: var(--success);
         }
+
+        * { box-sizing: border-box; }
+
+        html, body { height: 100%; }
 
         body {
             margin: 0;
-            padding: 0;
-            background-color: var(--bg-color);
-            color: var(--text-main);
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", Meiryo, Roboto, sans-serif;
             font-size: 13px;
+            line-height: 1.45;
             display: flex;
             flex-direction: column;
             height: 100vh;
             overflow: hidden;
+            -webkit-font-smoothing: antialiased;
         }
 
-        /* ヘッダー・タブ */
+        ::-webkit-scrollbar { width: 10px; height: 10px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #2f3646; border-radius: 6px; border: 2px solid transparent; background-clip: padding-box; }
+        ::-webkit-scrollbar-thumb:hover { background: #454e64; border: 2px solid transparent; background-clip: padding-box; }
+
+        button { font-family: inherit; }
+        button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible {
+            outline: 2px solid var(--accent);
+            outline-offset: 1px;
+        }
+
+        /* ---------------- ヘッダー・タブ ---------------- */
         header {
-            background: var(--panel-bg);
-            border-bottom: 1px solid var(--border-color);
-            padding: 8px 16px;
+            background: var(--surface);
+            border-bottom: 1px solid var(--border);
+            padding: 0 16px;
+            height: 50px;
             display: flex;
             justify-content: space-between;
             align-items: center;
             flex-shrink: 0;
+            gap: 12px;
         }
 
         .header-title {
-            font-size: 16px;
-            font-weight: bold;
+            font-size: 15px;
+            font-weight: 700;
             color: #fff;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            white-space: nowrap;
+            letter-spacing: 0.02em;
         }
+        .brand-mark {
+            width: 26px; height: 26px;
+            border-radius: 7px;
+            background: linear-gradient(135deg, var(--accent), #8b6bff);
+            display: inline-flex; align-items: center; justify-content: center;
+            font-size: 14px;
+        }
+        .header-sub { font-size: 11px; font-weight: 400; color: var(--muted); }
 
         .tab-buttons {
             display: flex;
-            gap: 8px;
+            gap: 2px;
+            background: var(--bg);
+            border: 1px solid var(--border);
+            border-radius: 9px;
+            padding: 3px;
         }
 
         .tab-btn {
-            background: #2a2a2a;
-            border: 1px solid var(--border-color);
-            color: var(--text-main);
-            padding: 6px 14px;
-            border-radius: 4px;
+            background: transparent;
+            border: none;
+            color: var(--text-dim);
+            padding: 6px 16px;
+            border-radius: 6px;
             cursor: pointer;
-            font-weight: bold;
-            transition: background 0.2s;
+            font-weight: 600;
+            font-size: 12.5px;
+            transition: background 0.15s, color 0.15s;
+            white-space: nowrap;
         }
+        .tab-btn:hover { color: #fff; background: var(--surface-2); }
+        .tab-btn.active { background: var(--accent); color: #fff; }
 
-        .tab-btn.active {
-            background: var(--accent-color);
-            border-color: var(--accent-color);
-            color: #fff;
+        /* ---------------- ボタン ---------------- */
+        .secondary-btn, .icon-btn, .primary-btn, .list-btn {
+            border-radius: var(--radius-sm);
+            cursor: pointer;
+            font-size: 12px;
+            transition: background 0.15s, border-color 0.15s, color 0.15s, transform 0.05s;
         }
+        .secondary-btn:active, .icon-btn:active, .primary-btn:active, .mini-btn:active { transform: translateY(1px); }
 
         .secondary-btn {
-            background: #2a2a2a;
-            border: 1px solid var(--border-color);
-            color: var(--text-main);
-            padding: 4px 8px;
-            border-radius: 4px;
-            cursor: pointer;
-            font-size: 11px;
+            background: var(--surface-2);
+            border: 1px solid var(--border);
+            color: var(--text);
+            padding: 6px 10px;
+            white-space: nowrap;
         }
-        .secondary-btn:hover {
-            background: #383838;
-        }
+        .secondary-btn:hover { background: var(--surface-3); border-color: var(--border-strong); }
+        .secondary-btn.danger { color: var(--danger); }
+        .secondary-btn.danger:hover { background: var(--danger-soft); border-color: var(--danger); }
+        .secondary-btn.gold { color: var(--gold); border-color: rgba(226, 184, 77, 0.45); }
+        .secondary-btn.gold:hover { background: var(--gold-soft); border-color: var(--gold); }
+        .secondary-btn.accent { background: var(--accent-soft); border-color: rgba(91, 140, 255, 0.5); color: #cfdcff; }
+        .secondary-btn.accent:hover { background: rgba(91, 140, 255, 0.28); }
 
-        /* メインビューコンテナ */
-        .view-container {
-            flex: 1;
-            display: none;
-            overflow: hidden;
-        }
-
-        .view-container.active {
-            display: flex;
-        }
-
-        /* ---------------- デッキビルダー画面 ---------------- */
-        #viewBuilder {
-            display: none;
-            flex-direction: row;
-            height: 100%;
-        }
-        #viewBuilder.active {
-            display: flex;
-        }
-
-        .builder-sidebar {
-            width: 340px;
-            background: var(--panel-bg);
-            border-right: 1px solid var(--border-color);
-            display: flex;
-            flex-direction: column;
-            padding: 12px;
-            box-sizing: border-box;
-            gap: 10px;
-            flex-shrink: 0;
-            overflow-y: auto;
-        }
-
-        .deck-selector-row {
-            display: flex;
-            gap: 6px;
-            align-items: center;
-        }
-
-        select, input[type="text"], input[type="number"] {
-            background: #2a2a2a;
-            border: 1px solid var(--border-color);
+        .primary-btn {
+            background: var(--accent);
+            border: 1px solid var(--accent);
             color: #fff;
-            padding: 6px 8px;
-            border-radius: 4px;
-            font-size: 12px;
+            font-weight: 700;
+            padding: 9px 14px;
+            font-size: 13px;
         }
-
-        select {
-            flex: 1;
-        }
+        .primary-btn:hover { background: var(--accent-strong); border-color: var(--accent-strong); }
+        .primary-btn.danger { background: var(--danger); border-color: var(--danger); }
+        .primary-btn.block { width: 100%; text-align: center; }
 
         .icon-btn {
-            background: #2a2a2a;
-            border: 1px solid var(--border-color);
+            background: var(--surface-2);
+            border: 1px solid var(--border);
+            color: var(--text);
+            width: 32px; height: 32px;
+            padding: 0;
+            display: inline-flex; align-items: center; justify-content: center;
+            flex-shrink: 0;
+        }
+        .icon-btn:hover { background: var(--surface-3); border-color: var(--border-strong); }
+        .icon-btn.wide { width: auto; padding: 0 12px; }
+
+        .mini-btn {
+            flex: 1;
+            background: var(--surface-3);
+            border: 1px solid rgba(255, 255, 255, 0.06);
             color: #fff;
-            padding: 6px 10px;
+            font-size: 10.5px;
+            line-height: 1.3;
+            padding: 3px 4px;
             border-radius: 4px;
             cursor: pointer;
+            white-space: nowrap;
+            transition: background 0.12s, filter 0.12s;
         }
-        .icon-btn:hover { background: #3a3a3a; }
+        .mini-btn:hover { background: var(--accent); filter: brightness(1.12); }
 
-        .textarea-group {
-            display: flex;
-            flex-direction: column;
-            gap: 4px;
-            flex: 1;
+        .list-btn {
+            text-align: left;
+            padding: 9px 12px;
+            font-size: 12.5px;
+            background: var(--surface-2);
+            border: 1px solid var(--border);
+            color: var(--text);
+        }
+        .list-btn:hover { background: var(--accent-soft); border-color: var(--accent); }
+
+        kbd {
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            font-size: 10px;
+            background: rgba(255, 255, 255, 0.09);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 4px;
+            padding: 0 4px;
+            margin-left: 5px;
+            color: var(--text-dim);
         }
 
-        .textarea-group label {
-            font-size: 11px;
-            color: var(--text-muted);
-            display: flex;
-            justify-content: space-between;
+        /* ---------------- フォーム ---------------- */
+        select, input[type="text"], input[type="number"] {
+            background: var(--bg);
+            border: 1px solid var(--border);
+            color: #fff;
+            padding: 7px 9px;
+            border-radius: var(--radius-sm);
+            font-size: 12.5px;
+            font-family: inherit;
+            min-width: 0;
         }
+        select { flex: 1; height: 32px; padding: 0 8px; }
+        select:hover, input[type="text"]:hover, input[type="number"]:hover, textarea:hover { border-color: var(--border-strong); }
 
         textarea {
             width: 100%;
-            height: 160px;
-            background: #151515;
-            border: 1px solid var(--border-color);
+            background: var(--bg);
+            border: 1px solid var(--border);
             color: #fff;
-            padding: 8px;
-            box-sizing: border-box;
-            font-family: monospace;
+            padding: 9px 10px;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
             font-size: 12px;
-            border-radius: 4px;
+            line-height: 1.55;
+            border-radius: var(--radius-sm);
             resize: none;
         }
+        ::placeholder { color: #565e70; }
+
+        .status-text { color: var(--muted); font-size: 12px; }
+
+        /* ---------------- メインビューコンテナ ---------------- */
+        .view-container { flex: 1; display: none; overflow: hidden; min-height: 0; }
+        .view-container.active { display: flex; }
+
+        /* ---------------- デッキビルダー画面 ---------------- */
+        #viewBuilder { flex-direction: row; }
+
+        .builder-sidebar {
+            width: 340px;
+            background: var(--surface);
+            border-right: 1px solid var(--border);
+            display: flex;
+            flex-direction: column;
+            flex-shrink: 0;
+            min-height: 0;
+        }
+        .sidebar-scroll {
+            flex: 1;
+            overflow-y: auto;
+            padding: 14px;
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+            min-height: 0;
+        }
+        .side-section { display: flex; flex-direction: column; gap: 8px; }
+        .side-section.grow { flex: 1; min-height: 300px; }
+        .side-label {
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.08em;
+            color: var(--muted);
+            text-transform: uppercase;
+        }
+        .sidebar-footer {
+            padding: 12px 14px;
+            border-top: 1px solid var(--border);
+            background: var(--surface);
+        }
+
+        .deck-selector-row, .btn-row { display: flex; gap: 6px; align-items: center; }
+        .btn-row .secondary-btn { flex: 1; }
+
+        .textarea-group { display: flex; flex-direction: column; gap: 5px; }
+        .textarea-group.main { flex: 1; min-height: 170px; }
+        .textarea-group.main textarea { flex: 1; }
+        .textarea-group label {
+            font-size: 11.5px;
+            color: var(--text-dim);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .textarea-group label small { color: var(--muted); font-size: 10.5px; }
+        .textarea-group label .mini-btn { flex: none; padding: 2px 8px; }
+        #candidateInput { height: 84px; }
+
+        #searchResults { display: flex; flex-direction: column; gap: 4px; max-height: 230px; overflow-y: auto; }
+        #searchResults:empty { display: none; }
+        .search-results-head {
+            display: flex; justify-content: space-between; align-items: center;
+            font-size: 11px; color: var(--muted);
+        }
+        .search-results-head button { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 11px; padding: 2px 4px; }
+        .search-results-head button:hover { color: #fff; }
+        .search-result-item {
+            display: flex; align-items: center; gap: 8px;
+            background: var(--surface-2);
+            border: 1px solid var(--border);
+            padding: 5px;
+            border-radius: var(--radius-sm);
+        }
+        .search-result-item img { width: 38px; height: 53px; object-fit: cover; border-radius: 3px; cursor: pointer; flex-shrink: 0; }
+        .search-result-item .sr-name { flex: 1; font-size: 11.5px; color: var(--text); word-break: break-all; }
+        .search-result-item .sr-actions { display: flex; flex-direction: column; gap: 3px; }
+        .search-result-item .secondary-btn { padding: 2px 7px; font-size: 10.5px; }
 
         .builder-main {
             flex: 1;
             display: flex;
             flex-direction: column;
-            background: var(--bg-color);
             overflow: hidden;
-            padding: 12px;
-            box-sizing: border-box;
+            padding: 14px 16px 0;
             gap: 12px;
+            min-width: 0;
         }
 
-        .deck-stats-panel {
-            background: var(--panel-bg);
-            border: 1px solid var(--border-color);
-            padding: 10px 14px;
-            border-radius: 6px;
-            display: flex;
-            gap: 16px;
-            align-items: center;
-            flex-wrap: wrap;
+        .filter-card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
             flex-shrink: 0;
         }
+        .deck-stats-panel, .tag-filter-panel {
+            padding: 9px 14px;
+            display: flex;
+            gap: 12px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+        .tag-filter-panel { border-top: 1px solid var(--border); gap: 6px; }
+        .filter-label { color: var(--muted); font-size: 11px; font-weight: 700; margin-right: 4px; white-space: nowrap; }
+        .badge-row { display: flex; gap: 6px; flex-wrap: wrap; flex: 1; }
+
+        .deck-total { font-weight: 700; color: #fff; white-space: nowrap; }
+        #totalDeckCount {
+            display: inline-block;
+            margin-left: 4px;
+            padding: 1px 9px;
+            border-radius: 999px;
+            background: var(--accent-soft);
+            color: var(--accent-strong);
+            font-variant-numeric: tabular-nums;
+        }
+        #totalDeckCount.ok { background: rgba(62, 207, 142, 0.15); color: var(--success); }
+        #totalDeckCount.off { background: rgba(240, 162, 59, 0.15); color: var(--warn); }
 
         .stat-badge {
-            background: #2a2a2a;
-            padding: 4px 8px;
-            border-radius: 4px;
-            font-size: 11px;
+            background: var(--surface-2);
+            color: var(--text-dim);
+            padding: 4px 10px;
+            border-radius: 999px;
+            font-size: 11.5px;
             cursor: pointer;
-            border: 1px solid transparent;
+            border: 1px solid var(--border);
+            user-select: none;
+            transition: background 0.12s, border-color 0.12s, color 0.12s;
+            white-space: nowrap;
         }
-        .stat-badge.active {
-            border-color: var(--accent-color);
-            background: #1a365d;
-        }
+        .stat-badge:hover { border-color: var(--border-strong); color: #fff; }
+        .stat-badge.active { border-color: var(--accent); background: var(--accent-soft); color: #fff; }
+        .stat-badge span { font-weight: 700; margin-left: 3px; font-variant-numeric: tabular-nums; }
 
         .preview-scroll-area {
             flex: 1;
             overflow-y: auto;
             display: flex;
             flex-direction: column;
-            gap: 12px;
-            padding-right: 4px;
+            gap: 14px;
+            padding: 2px 4px 20px 0;
+            min-height: 0;
         }
 
         .preview-section-title {
-            font-weight: bold;
+            font-weight: 700;
             font-size: 13px;
             color: #fff;
-            border-bottom: 1px solid var(--border-color);
-            padding-bottom: 4px;
-            margin-bottom: 8px;
+            border-bottom: 1px solid var(--border);
+            padding-bottom: 6px;
+            margin-bottom: 10px;
             display: flex;
             justify-content: space-between;
+            align-items: baseline;
+            gap: 10px;
         }
+        .preview-section-title.candidate { color: var(--accent-strong); margin-top: 10px; }
+        .preview-section-title small { font-size: 11px; font-weight: 400; color: var(--muted); }
 
         .preview-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
-            gap: 8px;
+            grid-template-columns: repeat(auto-fill, minmax(122px, 1fr));
+            gap: 10px;
+            justify-items: center;
         }
 
+        .commander-row { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; }
+        .commander-row #commanderPreviewGrid { flex-shrink: 0; }
+        .commander-row #commanderPreviewGrid .card-wrapper { border-color: rgba(226, 184, 77, 0.55); box-shadow: 0 0 0 1px rgba(226, 184, 77, 0.15); }
+        .analysis-col { display: flex; flex-direction: column; gap: 10px; flex: 1; min-width: 280px; }
+        .analysis-panel {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 10px 12px;
+            font-size: 11.5px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .analysis-panel.curve { width: 210px; flex-shrink: 0; align-self: stretch; }
+        .analysis-title { font-weight: 700; color: #fff; display: flex; justify-content: space-between; font-size: 12px; }
+        .analysis-title span:last-child:not(:first-child) { color: var(--muted); font-weight: 400; font-size: 11px; }
+        .analysis-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); gap: 6px; }
+
+        .archetype-item, .manabase-item {
+            background: var(--surface-2);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            padding: 6px 8px;
+        }
+        .archetype-item-top, .manabase-item-top { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
+        .archetype-item-count { font-weight: 700; color: #fff; white-space: nowrap; }
+        .archetype-progress { height: 5px; background: var(--surface-3); border-radius: 3px; overflow: hidden; margin-top: 6px; }
+        .archetype-progress-fill { height: 100%; border-radius: 3px; transition: width 0.3s; }
+
+        #manaCurveBars { display: flex; align-items: flex-end; gap: 5px; flex: 1; min-height: 110px; }
+        .curve-bar-col { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; }
+        .curve-bar { width: 100% !important; max-width: 20px; background: linear-gradient(180deg, var(--accent-strong), var(--accent)) !important; border-radius: 3px 3px 0 0 !important; }
+
+        .empty-state {
+            margin: auto;
+            text-align: center;
+            color: var(--muted);
+            max-width: 420px;
+            padding: 30px 20px;
+            display: flex; flex-direction: column; align-items: center; gap: 10px;
+        }
+        .empty-state .empty-icon { font-size: 40px; opacity: 0.8; }
+        .empty-state b { color: var(--text); font-size: 15px; }
+        .empty-state ol { text-align: left; margin: 4px 0 0; padding-left: 20px; line-height: 1.9; }
+
+        /* ---------------- カード共通 ---------------- */
         .card-wrapper {
             position: relative;
             display: flex;
             flex-direction: column;
             align-items: center;
-            background: #1a1a1a;
+            width: calc(var(--card-w) + 12px);
+            background: var(--surface-2);
+            border-radius: 8px;
+            padding: 5px 5px 4px;
+            border: 1px solid var(--border);
+            flex-shrink: 0;
+            transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s;
+        }
+        .card-wrapper:hover { border-color: var(--border-strong); }
+        .card-wrapper[draggable="true"] { cursor: grab; }
+        .card-wrapper.dragging { opacity: 0.35; }
+        .card-wrapper.drag-over { outline: 2px dashed var(--accent); outline-offset: 2px; }
+
+        .card-frame { position: relative; display: flex; justify-content: center; }
+        .card-visual {
+            width: var(--card-w);
+            height: var(--card-h);
             border-radius: 6px;
-            padding: 4px;
-            border: 1px solid var(--border-color);
-            box-sizing: border-box;
+            overflow: hidden;
+            transition: transform 0.18s ease, filter 0.18s;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
         }
-
-        /* デッキ構築画面のボタン：普段は非表示、ホバー時のみ表示 */
-        #viewBuilder .builder-hover-btn {
-            display: none;
-        }
-
-        #viewBuilder .card-wrapper:hover .builder-hover-btn {
-            display: block;
-        }
-
-        .card-wrapper img {
-            width: 110px;
-            height: 153px;
+        .card-visual img, .card-wrapper > img {
+            width: 100%;
+            height: 100%;
             object-fit: cover;
+            display: block;
+            cursor: pointer;
+        }
+        .card-wrapper > img { width: var(--card-w); height: var(--card-h); border-radius: 6px; }
+
+        .card-placeholder {
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            gap: 5px;
+            text-align: center;
+            padding: 8px;
+            font-size: 11px;
+            color: var(--muted);
+            border: 1px dashed var(--border-strong);
+            border-radius: 6px;
+            background: repeating-linear-gradient(135deg, #1a1e28, #1a1e28 8px, #1d222d 8px, #1d222d 16px);
+        }
+        .card-placeholder.clickable { cursor: pointer; color: var(--warn); border-color: rgba(240, 162, 59, 0.55); }
+        .card-placeholder.clickable:hover { background: rgba(240, 162, 59, 0.08); }
+        .card-placeholder .ph-name { font-size: 10.5px; color: var(--text-dim); word-break: break-all; line-height: 1.3; }
+
+        .token-visual-box {
+            width: 100% !important;
+            height: 100% !important;
+        }
+
+        .card-name {
+            width: 100%;
+            font-size: 10.5px;
+            margin-top: 4px;
+            color: var(--text-dim);
+            text-align: center;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .card-tags-row { display: flex; width: 100%; justify-content: center; align-items: center; margin-top: 4px; font-size: 10px; }
+        .card-tags-row:empty { display: none; }
+        .card-icon-badges { display: flex; gap: 3px; flex-wrap: wrap; justify-content: center; }
+        .role-icon-badge {
+            background: var(--surface-3);
+            padding: 1px 4px;
             border-radius: 4px;
             cursor: pointer;
-            transition: transform 0.15s;
-        }
-        .card-wrapper img:hover {
-            transform: scale(1.03);
-        }
-
-        .card-tags-row {
-            display: flex;
-            width: 100%;
-            justify-content: space-between;
-            align-items: center;
-            margin-top: 3px;
             font-size: 10px;
+            line-height: 1.5;
         }
+        .role-icon-badge:hover { background: var(--accent); }
 
-        .card-icon-badges {
+        /* カード上に重ねる操作ボタン（ホバー / 長押しで表示。レイアウトは動かさない） */
+        .card-overlay {
+            position: absolute;
+            left: 0; right: 0; bottom: 0;
             display: flex;
-            gap: 2px;
-            flex-wrap: wrap;
+            flex-direction: column;
+            gap: 3px;
+            padding: 22px 4px 4px;
+            background: linear-gradient(180deg, rgba(8, 10, 14, 0) 0, rgba(8, 10, 14, 0.9) 22px, rgba(8, 10, 14, 0.94) 100%);
+            border-radius: 0 0 6px 6px;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.12s;
+            z-index: 5;
         }
+        .card-overlay .mini-btn { pointer-events: none; }
+        .card-wrapper:hover .card-overlay,
+        .card-wrapper.actions-visible .card-overlay,
+        .card-wrapper:focus-within .card-overlay { opacity: 1; }
+        .card-wrapper:hover .card-overlay .mini-btn,
+        .card-wrapper.actions-visible .card-overlay .mini-btn,
+        .card-wrapper:focus-within .card-overlay .mini-btn { pointer-events: auto; }
+        body.is-dragging .card-overlay { opacity: 0 !important; }
 
-        .role-icon-badge {
-            background: #333;
-            padding: 1px 3px;
-            border-radius: 3px;
-            cursor: pointer;
-            font-size: 10px;
-        }
-        .role-icon-badge:hover { background: #555; }
+        .card-mini-actions { display: flex; gap: 3px; margin-top: 4px; width: 100%; }
+        .card-overlay .card-mini-actions { margin-top: 0; }
 
-        .card-mini-actions {
-            display: flex;
-            gap: 2px;
-            margin-top: 3px;
-            width: 100%;
-        }
-
-        .mini-btn {
-            flex: 1;
-            background: #333;
-            border: none;
+        .counter-badge {
+            position: absolute;
+            top: -5px; right: -5px;
+            min-width: 22px; height: 22px;
+            padding: 0 6px;
+            border-radius: 11px;
+            background: #9b59b6;
+            border: 2px solid var(--surface-2);
             color: #fff;
-            font-size: 9px;
-            padding: 2px;
-            border-radius: 2px;
-            cursor: pointer;
+            font-size: 11.5px;
+            font-weight: 700;
+            display: flex; align-items: center; justify-content: center;
+            z-index: 6;
+            pointer-events: none;
         }
-        .mini-btn:hover { background: var(--accent-color); }
+        .status-chip {
+            font-size: 9.5px;
+            font-weight: 700;
+            padding: 1px 6px;
+            border-radius: 4px;
+            margin-top: 3px;
+            max-width: 100%;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .status-chip.flipped { background: var(--warn); color: #000; }
+        .status-chip.attached { background: #16a085; color: #fff; }
 
         /* ---------------- 一人回し（テストプレイ）画面 ---------------- */
-        #viewPlay {
-            display: none;
-            flex-direction: column;
-            height: 100%;
-        }
-        #viewPlay.active {
-            display: flex;
-        }
+        #viewPlay { flex-direction: column; }
 
         .play-top-bar {
-            background: var(--panel-bg);
-            border-bottom: 1px solid var(--border-color);
-            padding: 6px 12px;
+            background: var(--surface);
+            border-bottom: 1px solid var(--border);
+            padding: 8px 14px;
             display: flex;
-            justify-content: space-between;
             align-items: center;
             flex-shrink: 0;
-            font-size: 12px;
-            gap: 8px;
+            gap: 12px;
             flex-wrap: wrap;
+        }
+        #turnDisplay {
+            color: #fff;
+            font-size: 14px;
+            background: var(--accent-soft);
+            border: 1px solid rgba(91, 140, 255, 0.45);
+            padding: 3px 12px;
+            border-radius: 999px;
+            white-space: nowrap;
         }
 
         .turn-phases {
             display: flex;
-            gap: 4px;
-            flex-wrap: wrap;
+            gap: 2px;
             align-items: center;
+            background: var(--bg);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 3px;
+            overflow-x: auto;
+            max-width: 100%;
         }
-
         .phase-badge {
-            background: #252525;
-            padding: 3px 8px;
-            border-radius: 3px;
+            padding: 4px 9px;
+            border-radius: 5px;
             cursor: pointer;
-            color: var(--text-muted);
-            border: 1px solid transparent;
+            font-size: 11.5px;
+            white-space: nowrap;
+            user-select: none;
+            color: var(--accent-strong);
+            opacity: 0.6;
+            transition: background 0.12s, color 0.12s, opacity 0.12s;
         }
-        .phase-badge.active {
-            background: #1a365d;
-            color: #fff;
-            border-color: var(--accent-color);
+        .phase-badge:hover { background: var(--surface-2); opacity: 1; }
+        .phase-badge.active { background: var(--accent); color: #fff; font-weight: 700; opacity: 1; }
+        .phase-badge.active ~ .phase-badge { color: var(--muted); opacity: 1; }
+        .phase-badge.group-start { margin-left: 7px; position: relative; }
+        .phase-badge.group-start::before {
+            content: ""; position: absolute; left: -5px; top: 5px; bottom: 5px; width: 1px; background: var(--border-strong);
         }
 
-        .play-main-layout {
-            flex: 1;
+        .turn-actions { display: flex; gap: 6px; }
+        .top-spacer { flex: 1; }
+
+        .life-block {
+            background: var(--bg);
+            padding: 3px 6px 3px 10px;
+            border-radius: 8px;
             display: flex;
-            overflow: hidden;
+            align-items: center;
+            gap: 5px;
+            border: 1px solid var(--border);
         }
+        .life-block .life-label { font-size: 11px; color: var(--muted); margin-right: 2px; white-space: nowrap; }
+        .life-block .mini-btn { flex: none; min-width: 28px; padding: 3px 5px; }
+        #opponentLifeDisplay { color: var(--danger); font-size: 17px; min-width: 34px; text-align: center; font-variant-numeric: tabular-nums; }
+
+        .play-toolbar {
+            background: var(--surface);
+            border-bottom: 1px solid var(--border);
+            padding: 6px 14px;
+            display: flex;
+            gap: 6px;
+            align-items: center;
+            flex-wrap: wrap;
+            flex-shrink: 0;
+        }
+        .peek-group { display: flex; align-items: stretch; }
+        .peek-group input { width: 46px; border-radius: var(--radius-sm) 0 0 var(--radius-sm); border-right: none; padding: 4px 6px; text-align: center; }
+        .peek-group .secondary-btn { border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
+        .toolbar-sep { width: 1px; align-self: stretch; background: var(--border); margin: 2px 4px; }
+
+        .play-main-layout { flex: 1; display: flex; overflow: hidden; min-height: 0; }
 
         .play-sidebar {
-            width: 220px;
-            background: var(--panel-bg);
-            border-right: 1px solid var(--border-color);
+            width: 244px;
+            background: var(--surface);
+            border-right: 1px solid var(--border);
             display: flex;
             flex-direction: column;
-            padding: 10px;
-            box-sizing: border-box;
-            gap: 10px;
+            padding: 12px;
+            gap: 8px;
             flex-shrink: 0;
             overflow-y: auto;
         }
+        .panel-title {
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.08em;
+            color: var(--muted);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-top: 8px;
+        }
+        .panel-title:first-child { margin-top: 0; }
+        .panel-title button { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 11px; padding: 0; letter-spacing: 0; font-weight: 400; }
+        .panel-title button:hover { color: #fff; }
+
+        .mana-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+        .mana-cell {
+            background: var(--surface-2);
+            border: 1px solid var(--border);
+            padding: 5px 6px;
+            border-radius: var(--radius-sm);
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+        .mana-cell .ms { font-size: 13px; flex-shrink: 0; }
+        .mana-cell b { cursor: pointer; flex: 1; text-align: center; font-size: 15px; font-variant-numeric: tabular-nums; border-radius: 4px; }
+        .mana-cell b:hover { background: var(--surface-3); }
+        .mana-cell.has-mana { border-color: var(--border-strong); background: var(--surface-3); }
+        .mana-cell:not(.has-mana) b { color: var(--muted); }
+        .mana-btn {
+            width: 20px; height: 20px;
+            border-radius: 4px;
+            border: 1px solid var(--border);
+            background: var(--bg);
+            color: var(--text);
+            cursor: pointer;
+            font-size: 12px;
+            line-height: 1;
+            padding: 0;
+            flex-shrink: 0;
+        }
+        .mana-btn:hover { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+        .tax-row { font-size: 12px; display: flex; justify-content: space-between; align-items: center; }
+        #commanderTaxCost { color: var(--gold); font-weight: 700; }
+
+        #playCommanderZone { min-height: 100px; display: flex; justify-content: center; align-items: center; }
+        #playCommanderZone .card-wrapper { border-color: rgba(226, 184, 77, 0.55); }
+        #playCommanderZone .mini-btn { background: var(--gold); color: #1a1405; font-weight: 700; padding: 4px; }
+
+        #playGraveyardZone {
+            --card-w: 62px;
+            min-height: 108px;
+            max-height: 232px;
+            overflow-y: auto;
+            gap: 5px;
+            padding: 6px;
+        }
+        #playGraveyardZone .card-wrapper { padding: 3px; width: calc(var(--card-w) + 8px); }
+        #playGraveyardZone .card-name, #playGraveyardZone .card-tags-row { display: none; }
+        #playGraveyardZone .card-overlay { padding: 12px 2px 2px; }
+        #playGraveyardZone .card-placeholder { padding: 3px; font-size: 9px; }
+        #playGraveyardZone .card-placeholder .ph-name { font-size: 9px; }
 
         .play-board-area {
             flex: 1;
             display: flex;
             flex-direction: column;
-            background: #161616;
+            background: radial-gradient(ellipse at 50% 30%, #1a2230 0%, #11141b 70%);
             overflow: hidden;
             position: relative;
+            min-width: 0;
         }
 
         .battlefield-zone {
             flex: 1;
-            padding: 10px;
+            padding: 10px 14px;
             display: flex;
             flex-direction: column;
-            gap: 8px;
+            gap: 6px;
             overflow-y: auto;
-            box-sizing: border-box;
+            min-height: 0;
+        }
+        .zone-header {
+            font-weight: 700;
+            color: var(--text-dim);
+            font-size: 11.5px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 10px;
+            flex-shrink: 0;
+        }
+        .zone-header .count { color: var(--muted); font-weight: 400; }
+        .zone-header .hint { color: var(--muted); font-weight: 400; font-size: 11px; }
+        #playDeckCount {
+            background: var(--surface-2);
+            border: 1px solid var(--border);
+            color: var(--text) !important;
+            border-radius: 999px;
+            padding: 1px 10px;
+            font-weight: 600;
         }
 
         .battlefield-row {
-            background: rgba(255,255,255,0.02);
-            border: 1px dashed var(--border-color);
-            border-radius: 6px;
-            padding: 8px;
-            min-height: 120px;
+            position: relative;
+            background: rgba(255, 255, 255, 0.025);
+            border: 1px dashed var(--border);
+            border-radius: var(--radius);
+            padding: 10px;
+            min-height: 132px;
             display: flex;
-            gap: 8px;
+            gap: 10px;
             flex-wrap: wrap;
             align-content: flex-start;
+            transition: background 0.15s, border-color 0.15s;
+        }
+        #battlefieldNonLand { flex: 1 0 auto; min-height: 196px; }
+        #battlefieldLand { min-height: 196px; }
+        .battlefield-row:empty::before, .hand-zone:empty::before {
+            content: attr(data-empty);
+            margin: auto;
+            color: #505869;
+            font-size: 12px;
+        }
+        .zone-drag-over {
+            background: var(--accent-soft) !important;
+            border-color: var(--accent) !important;
+            border-style: dashed !important;
         }
 
-        /* 装着カードを重ねるスタック枠 */
-        .host-stack-container {
+        .host-stack-container { display: flex; flex-direction: column; align-items: flex-start; padding-bottom: 6px; }
+        .battlefield-card.actions-visible { outline: 1px solid var(--accent); z-index: 60 !important; }
+        .host-stack-container .attached-under-card:hover,
+        .host-stack-container .attached-under-card.actions-visible { z-index: 50 !important; }
+
+        /* タップ：カード画像だけを横向きにし、操作ボタンと行の高さは保つ */
+        .battlefield-card.tapped { width: calc(var(--card-h) + 12px); }
+        .battlefield-card.tapped .card-visual { transform: rotate(90deg); filter: brightness(0.72) saturate(0.85); }
+
+        .hand-area {
+            flex-shrink: 0;
+            background: rgba(13, 15, 20, 0.82);
+            border-top: 1px solid var(--border);
+            padding: 8px 14px 0;
             display: flex;
             flex-direction: column;
-            align-items: flex-start;
-            padding-bottom: 6px;
+            gap: 4px;
         }
-
-        /* 戦場カードの操作ボタン：普段は非表示、ホバーまたは長押しアクティブ時に表示 */
-        .battlefield-card .card-mini-actions {
-            display: none;
-        }
-
-        .battlefield-card:hover .card-mini-actions,
-        .battlefield-card.actions-visible .card-mini-actions {
-            display: flex;
-        }
-
-        /* 長押しで表示中のカードを目立たせる枠線 */
-        .battlefield-card.actions-visible {
-            outline: 1px solid var(--accent-color);
-            z-index: 60 !important;
-        }
-
-        /* 重なりカードにホバーまたは長押ししたときは手前に出す */
-        .host-stack-container .attached-under-card:hover,
-        .host-stack-container .attached-under-card.actions-visible {
-            z-index: 50 !important;
-        }
-
         .hand-zone {
-            height: 240px;
-            background: #1c1c1c;
-            border-top: 1px solid var(--border-color);
-            padding: 12px;
-            box-sizing: border-box;
+            height: 204px;
+            padding: 10px 2px 8px;
             display: flex;
-            gap: 12px;
+            gap: 10px;
             overflow-x: auto;
-            align-items: center;
-            flex-shrink: 0;
+            overflow-y: hidden;
+            align-items: flex-start;
+            border: 1px dashed transparent;
+            border-radius: var(--radius);
+            transition: background 0.15s, border-color 0.15s;
         }
+        .hand-zone .card-wrapper:hover { transform: translateY(-6px); box-shadow: var(--shadow); border-color: var(--accent); }
 
-        /* 手札カードの操作ボタン：普段は非表示、ホバー時のみ表示 */
-        #playHandZone .card-wrapper .card-mini-actions {
+        #playEmptyState {
+            position: absolute;
+            inset: 0;
+            background: rgba(13, 15, 20, 0.94);
             display: none;
+            z-index: 80;
         }
 
-        #playHandZone .card-wrapper:hover .card-mini-actions {
-            display: flex;
+        #hoverPreview {
+            position: fixed;
+            width: 300px;
+            height: 418px;
+            z-index: 900;
+            pointer-events: none;
+            opacity: 0;
+            transform: scale(0.97);
+            transition: opacity 0.12s, transform 0.12s;
+            border-radius: 14px;
+            overflow: hidden;
+            box-shadow: 0 16px 50px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 255, 255, 0.08);
         }
+        #hoverPreview.show { opacity: 1; transform: scale(1); }
+        #hoverPreview img { width: 100%; height: 100%; display: block; }
 
-        .tapped {
-            transform: rotate(90deg);
-            margin: 0 15px;
-        }
-
-        /* モーダル共通 */
+        /* ---------------- モーダル ---------------- */
         .modal-overlay {
             position: fixed;
-            top: 0; left: 0; width: 100%; height: 100%;
-            background: rgba(0,0,0,0.8);
+            inset: 0;
+            background: rgba(5, 7, 10, 0.72);
+            backdrop-filter: blur(4px);
+            -webkit-backdrop-filter: blur(4px);
             display: none;
             justify-content: center;
             align-items: center;
             z-index: 1000;
             flex-direction: column;
+            padding: 20px;
         }
-        .modal-overlay.show { display: flex; }
+        .modal-overlay.show { display: flex; animation: fadeIn 0.14s ease-out; }
+        #dialogModal { z-index: 1200; }
+        #imageModal { z-index: 1100; cursor: zoom-out; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        @keyframes popIn { from { opacity: 0; transform: translateY(8px) scale(0.98); } to { opacity: 1; transform: none; } }
 
+        .modal-card {
+            background: var(--surface);
+            border: 1px solid var(--border-strong);
+            border-radius: 12px;
+            box-shadow: var(--shadow);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            max-width: 100%;
+            max-height: 100%;
+            animation: popIn 0.16s ease-out;
+        }
+        .modal-card.sm { width: 400px; }
+        .modal-card.md { width: 460px; max-height: 80vh; }
+        .modal-card.img { width: 640px; max-height: 84vh; }
+        .modal-card.lg { width: min(1180px, 92vw); max-height: 88vh; }
+        .modal-card.lg.tall { height: 88vh; }
+        .modal-head {
+            padding: 12px 16px;
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        .modal-head b, .modal-head h3 { color: #fff; font-size: 14px; margin: 0; font-weight: 700; }
+        .modal-head .sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+        .modal-head .head-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+        .modal-body { padding: 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+        .modal-body.list { gap: 6px; }
+        .modal-body.grid {
+            flex: 1;
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
+            gap: 12px;
+            align-content: flex-start;
+            justify-items: center;
+        }
+        .modal-foot { padding: 12px 16px; border-top: 1px solid var(--border); display: flex; justify-content: flex-end; gap: 8px; }
+        .modal-hint { font-size: 11.5px; color: var(--muted); }
+        .field-label { font-size: 11.5px; color: var(--text-dim); }
+        .field { display: flex; flex-direction: column; gap: 6px; }
+        .chip-row { display: flex; gap: 5px; flex-wrap: wrap; }
+        .chip-row .mini-btn { flex: none; padding: 4px 10px; border-radius: 999px; font-size: 11.5px; }
+        .inline-row { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; font-size: 12.5px; }
+        .inline-row label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+
+        .tag-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+        .tag-grid.three { grid-template-columns: repeat(3, 1fr); }
+        .tag-checkbox-label {
+            display: flex; align-items: center; gap: 7px;
+            padding: 8px 9px;
+            background: var(--surface-2);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            cursor: pointer;
+            font-size: 12px;
+            user-select: none;
+            transition: background 0.12s, border-color 0.12s;
+        }
+        .tag-checkbox-label:hover { border-color: var(--border-strong); }
+        .tag-checkbox-label:has(input:checked) { background: var(--accent-soft); border-color: var(--accent); color: #fff; }
+        .tag-checkbox-label input { accent-color: var(--accent); margin: 0; }
+
+        #imageAssignResults { display: grid; grid-template-columns: repeat(auto-fill, minmax(108px, 1fr)); gap: 10px; }
+        .image-assign-item {
+            background: var(--surface-2);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 6px;
+            display: flex; flex-direction: column; align-items: center;
+            cursor: pointer;
+            transition: border-color 0.15s, transform 0.15s;
+        }
+        .image-assign-item:hover { border-color: var(--accent); transform: translateY(-2px); }
+        .image-assign-item img { width: 94px; height: 131px; object-fit: cover; border-radius: 5px; margin-bottom: 5px; }
+        .image-assign-item .ia-name { font-size: 10.5px; color: var(--text); text-align: center; word-break: break-all; line-height: 1.3; }
+        .image-assign-search { display: flex; gap: 6px; margin-top: 10px; width: 100%; }
+        .image-assign-search input { flex: 1; }
+
+        #modalImg { max-height: 82vh; max-width: 92vw; border-radius: 16px; box-shadow: 0 10px 50px rgba(0, 0, 0, 0.85); animation: popIn 0.16s ease-out; }
+        #modalCaption { margin-top: 14px; color: #fff; font-size: 13px; font-weight: 600; text-shadow: 0 1px 4px #000; }
+
+        #dialogMessage { color: var(--text-dim); font-size: 13px; white-space: pre-line; line-height: 1.6; }
+        #dialogMessage:empty { display: none; }
+        #dialogInput { width: 100%; padding: 9px 10px; font-size: 14px; }
+
+        /* ---------------- トースト ---------------- */
         .toast-message {
             position: fixed;
-            bottom: 20px;
-            right: 20px;
-            background: #2ecc71;
-            color: #000;
-            padding: 8px 16px;
-            border-radius: 4px;
-            font-weight: bold;
+            bottom: 24px;
+            left: 50%;
+            transform: translate(-50%, 12px);
+            background: #20252f;
+            color: #fff;
+            border: 1px solid var(--border-strong);
+            border-left: 4px solid var(--success);
+            padding: 10px 16px;
+            border-radius: 8px;
+            font-weight: 600;
+            font-size: 12.5px;
             z-index: 2000;
             opacity: 0;
-            transition: opacity 0.3s;
+            transition: opacity 0.2s, transform 0.2s;
             pointer-events: none;
+            box-shadow: var(--shadow);
+            max-width: min(560px, 90vw);
         }
-        .toast-message.show { opacity: 1; }
+        .toast-message.show { opacity: 1; transform: translate(-50%, 0); }
+        .toast-message.warn { border-left-color: var(--warn); }
+
+        @media (max-width: 900px) {
+            .header-sub { display: none; }
+            #viewBuilder { flex-direction: column; overflow-y: auto; }
+            .builder-sidebar { width: 100%; border-right: none; border-bottom: 1px solid var(--border); flex-shrink: 0; }
+            .sidebar-scroll { overflow: visible; }
+            .builder-main { overflow: visible; flex: none; }
+            .preview-scroll-area { overflow: visible; }
+            .play-sidebar { width: 200px; }
+        }
     </style>
 </head>
 <body>
 
     <header>
-        <div class="header-title">🛡️ EDH デッキ構築 ＆ 一人回しツール</div>
+        <div class="header-title">
+            <span class="brand-mark">🛡️</span>
+            <span>EDH デッキ構築 ＆ 一人回し</span>
+            <span class="header-sub">統率者戦のデッキ調整とテストプレイ</span>
+        </div>
         <div class="tab-buttons">
-            <button class="tab-btn active" id="tabBuilder">デッキ構築・一覧</button>
-            <button class="tab-btn" id="tabPlay">一人回し (テストプレイ)</button>
+            <button class="tab-btn active" id="tabBuilder">🧱 デッキ構築・一覧</button>
+            <button class="tab-btn" id="tabPlay">🎴 一人回し (テストプレイ)</button>
         </div>
     </header>
 
     <!-- 1. デッキビルダー画面 -->
     <div class="view-container active" id="viewBuilder">
         <div class="builder-sidebar">
-            <div class="deck-selector-row">
-                <select id="deckSelector" onchange="switchSelectedDeck()"></select>
-                <button class="icon-btn" onclick="createNewDeck()" title="新規デッキ">➕</button>
-                <button class="icon-btn" onclick="renameCurrentDeck()" title="名前変更">✏️</button>
-                <button class="icon-btn" onclick="deleteCurrentDeck()" title="削除">🗑️</button>
-            </div>
-
-            <div style="display: flex; gap: 4px;">
-                <button class="secondary-btn" style="flex:1;" onclick="exportDeckFile()">💾 書き出し</button>
-                <button class="secondary-btn" style="flex:1;" onclick="document.getElementById('importFileElem').click()">📂 読込</button>
-                <input type="file" id="importFileElem" style="display:none;" accept=".txt" onchange="importDeckFile(event)">
-            </div>
-            
-            <button class="secondary-btn" style="background:#c0392b; color:#fff;" onclick="clearCardCache()">🗑️ カードキャッシュクリア</button>
-
-            <div class="textarea-group">
-                <label>
-                    <span>メインデッキ (1行目:統率者)</span>
-                    <button class="mini-btn" style="width:auto; padding:1px 6px;" onclick="copyDeckList()">コピー</button>
-                </label>
-                <textarea id="deckInput" placeholder="1 統率者名&#10;1 太陽の指輪&#10;1 平地"></textarea>
-            </div>
-
-            <div class="textarea-group" style="height: 120px;">
-                <label>
-                    <span>候補カード枠 (検証用)</span>
-                    <button class="mini-btn" style="width:auto; padding:1px 6px;" onclick="copyCandidateList()">コピー</button>
-                </label>
-                <textarea id="candidateInput" style="height:90px;" placeholder="1 思考の器"></textarea>
-            </div>
-
-            <button class="tab-btn active" id="loadDeckBtn" style="width:100%; text-align:center; padding:10px;">🔄 デッキを適用・分析する</button>
-
-            <!-- カード検索モジュール -->
-            <div style="border-top: 1px solid var(--border-color); padding-top: 8px; margin-top: 4px; display:flex; flex-direction:column; gap:4px;">
-                <label style="font-size:11px; color:var(--text-muted);">🔍 カード検索・追加</label>
-                <div style="display:flex; gap:4px;">
-                    <input type="text" id="cardSearchInput" placeholder="カード名(日本語)" style="flex:1;">
-                    <button class="icon-btn" id="searchCardBtn">検索</button>
+            <div class="sidebar-scroll">
+                <div class="side-section">
+                    <div class="side-label">デッキ</div>
+                    <div class="deck-selector-row">
+                        <select id="deckSelector" onchange="switchSelectedDeck()" title="デッキを切り替える"></select>
+                        <button class="icon-btn" onclick="createNewDeck()" title="新規デッキ">➕</button>
+                        <button class="icon-btn" onclick="renameCurrentDeck()" title="名前変更">✏️</button>
+                        <button class="icon-btn" onclick="deleteCurrentDeck()" title="このデッキを削除">🗑️</button>
+                    </div>
+                    <div class="btn-row">
+                        <button class="secondary-btn" onclick="exportDeckFile()" title="デッキリストを .txt で保存">💾 書き出し</button>
+                        <button class="secondary-btn" onclick="document.getElementById('importFileElem').click()" title=".txt からデッキリストを読み込む">📂 読込</button>
+                        <button class="secondary-btn danger" onclick="clearCardCache()" title="保存済みのカード画像・データのキャッシュを消去">キャッシュ消去</button>
+                        <input type="file" id="importFileElem" style="display:none;" accept=".txt" onchange="importDeckFile(event)">
+                    </div>
                 </div>
-                <div id="searchResults" style="max-height: 150px; overflow-y:auto; display:flex; flex-direction:column; gap:2px;"></div>
+
+                <!-- カード検索モジュール -->
+                <div class="side-section">
+                    <div class="side-label">カード検索・追加</div>
+                    <div class="btn-row">
+                        <input type="text" id="cardSearchInput" placeholder="カード名（日本語 / 英語）" style="flex:1;">
+                        <button class="icon-btn wide" id="searchCardBtn">🔍 検索</button>
+                    </div>
+                    <div id="searchResults"></div>
+                </div>
+
+                <div class="side-section grow">
+                    <div class="side-label">デッキリスト</div>
+                    <div class="textarea-group main">
+                        <label>
+                            <span>メインデッキ <small>1行目が統率者</small></span>
+                            <button class="mini-btn" onclick="copyDeckList()">コピー</button>
+                        </label>
+                        <textarea id="deckInput" spellcheck="false" placeholder="1 統率者名&#10;1 太陽の指輪&#10;1 平地"></textarea>
+                    </div>
+
+                    <div class="textarea-group">
+                        <label>
+                            <span>候補カード枠 <small>検証用・デッキには含まれません</small></span>
+                            <button class="mini-btn" onclick="copyCandidateList()">コピー</button>
+                        </label>
+                        <textarea id="candidateInput" spellcheck="false" placeholder="1 思考の器"></textarea>
+                    </div>
+                </div>
+            </div>
+            <div class="sidebar-footer">
+                <button class="primary-btn block" id="loadDeckBtn">🔄 デッキを適用・分析する</button>
             </div>
         </div>
 
         <div class="builder-main">
-            <div class="deck-stats-panel" id="deckStatsPanel" style="display:none;">
-                <div style="font-weight:bold; color:#fff;">
-                    総枚数: <span id="totalDeckCount" style="color:var(--accent-color);">(0枚)</span>
+            <div class="filter-card" id="filterCard" style="display:none;">
+                <div class="deck-stats-panel" id="deckStatsPanel" style="display:none;">
+                    <div class="deck-total">
+                        総枚数 <span id="totalDeckCount">0</span>
+                    </div>
+                    <div class="badge-row">
+                        <div class="stat-badge active" id="badge-all" onclick="filterCardType('all')">すべて <span id="statAll">0</span></div>
+                        <div class="stat-badge" id="badge-land" onclick="filterCardType('land')">土地 <span id="statLand">0</span></div>
+                        <div class="stat-badge" id="badge-creature" onclick="filterCardType('creature')">クリーチャー <span id="statCreature">0</span></div>
+                        <div class="stat-badge" id="badge-instant" onclick="filterCardType('instant')">インスタント <span id="statInstant">0</span></div>
+                        <div class="stat-badge" id="badge-sorcery" onclick="filterCardType('sorcery')">ソーサリー <span id="statSorcery">0</span></div>
+                        <div class="stat-badge" id="badge-artifact" onclick="filterCardType('artifact')">アーティファクト <span id="statArtifact">0</span></div>
+                        <div class="stat-badge" id="badge-enchantment" onclick="filterCardType('enchantment')">エンチャント <span id="statEnchantment">0</span></div>
+                        <div class="stat-badge" id="badge-planeswalker" onclick="filterCardType('planeswalker')">PW <span id="statPlaneswalker">0</span></div>
+                    </div>
+                    <button class="secondary-btn accent" id="bulkFetchBtn" style="display:none;" onclick="fetchMissingCardData()" title="画像やカード情報（タイプ・マナコスト）が未取得のカードを Scryfall から名前の完全一致で検索して、まとめて設定します。設定済みの画像は変更しません"></button>
                 </div>
-                <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                    <div class="stat-badge active" id="badge-all" onclick="filterCardType('all')">すべて <span id="statAll">0</span></div>
-                    <div class="stat-badge" id="badge-land" onclick="filterCardType('land')">土地 <span id="statLand">0</span></div>
-                    <div class="stat-badge" id="badge-creature" onclick="filterCardType('creature')">クリーチャー <span id="statCreature">0</span></div>
-                    <div class="stat-badge" id="badge-instant" onclick="filterCardType('instant')">インスタント <span id="statInstant">0</span></div>
-                    <div class="stat-badge" id="badge-sorcery" onclick="filterCardType('sorcery')">ソーサリー <span id="statSorcery">0</span></div>
-                    <div class="stat-badge" id="badge-artifact" onclick="filterCardType('artifact')">アーティファクト <span id="statArtifact">0</span></div>
-                    <div class="stat-badge" id="badge-enchantment" onclick="filterCardType('enchantment')">エンチャント <span id="statEnchantment">0</span></div>
-                    <div class="stat-badge" id="badge-planeswalker" onclick="filterCardType('planeswalker')">PW <span id="statPlaneswalker">0</span></div>
-                </div>
-            </div>
 
-            <!-- アーキタイプ・役割フィルタ -->
-            <div id="tagFilterPanel" style="display:none; background:var(--panel-bg); border:1px solid var(--border-color); padding:6px 12px; border-radius:6px; gap:6px; align-items:center; flex-wrap:wrap; font-size:11px; flex-shrink:0;">
-                <span style="color:var(--text-muted); font-weight:bold;">枠絞込:</span>
-                <span class="stat-badge tag-filter-badge active" id="tag-filter-all" onclick="filterByTag('all')">すべて</span>
-                <span class="stat-badge tag-filter-badge" id="tag-filter-land" onclick="filterByTag('land')">土地枠</span>
-                <span class="stat-badge tag-filter-badge" id="tag-filter-ramp" onclick="filterByTag('ramp')">マナ加速</span>
-                <span class="stat-badge tag-filter-badge" id="tag-filter-draw" onclick="filterByTag('draw')">ドロー</span>
-                <span class="stat-badge tag-filter-badge" id="tag-filter-removal_single" onclick="filterByTag('removal_single')">単体除去</span>
-                <span class="stat-badge tag-filter-badge" id="tag-filter-removal_board" onclick="filterByTag('removal_board')">全体除去</span>
-                <span class="stat-badge tag-filter-badge" id="tag-filter-wincon" onclick="filterByTag('wincon')">勝ち手段</span>
-                <span class="stat-badge tag-filter-badge" id="tag-filter-synergy" onclick="filterByTag('synergy')">シナジー</span>
+                <!-- アーキタイプ・役割フィルタ -->
+                <div class="tag-filter-panel" id="tagFilterPanel" style="display:none;">
+                    <span class="filter-label">枠で絞り込み</span>
+                    <span class="stat-badge tag-filter-badge active" id="tag-filter-all" onclick="filterByTag('all')">すべて</span>
+                    <span class="stat-badge tag-filter-badge" id="tag-filter-land" onclick="filterByTag('land')">土地枠</span>
+                    <span class="stat-badge tag-filter-badge" id="tag-filter-ramp" onclick="filterByTag('ramp')">マナ加速</span>
+                    <span class="stat-badge tag-filter-badge" id="tag-filter-draw" onclick="filterByTag('draw')">ドロー</span>
+                    <span class="stat-badge tag-filter-badge" id="tag-filter-removal_single" onclick="filterByTag('removal_single')">単体除去</span>
+                    <span class="stat-badge tag-filter-badge" id="tag-filter-removal_board" onclick="filterByTag('removal_board')">全体除去</span>
+                    <span class="stat-badge tag-filter-badge" id="tag-filter-wincon" onclick="filterByTag('wincon')">勝ち手段</span>
+                    <span class="stat-badge tag-filter-badge" id="tag-filter-synergy" onclick="filterByTag('synergy')">シナジー</span>
+                </div>
             </div>
 
             <div class="preview-scroll-area" id="previewScrollArea">
-                <span class="status-text" style="padding:20px; color:var(--text-muted);">左側のテキストエリアにリストを入力し、「デッキを適用・分析する」を押してください。</span>
+                <div class="empty-state">
+                    <div class="empty-icon">🃏</div>
+                    <b>デッキリストを入力しましょう</b>
+                    <ol>
+                        <li>左の「メインデッキ」に <code>枚数 カード名</code> の形式で入力（1行目が統率者）</li>
+                        <li>「デッキを適用・分析する」を押す</li>
+                        <li>「一人回し」タブでテストプレイ</li>
+                    </ol>
+                </div>
             </div>
         </div>
     </div>
@@ -589,129 +1141,146 @@
     <!-- 2. 一人回し（テストプレイ）画面 -->
     <div class="view-container" id="viewPlay">
         <div class="play-top-bar">
-            <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
-                <button class="secondary-btn" onclick="startNewGame()">🔄 ゲームリセット</button>
-                <b id="turnDisplay" style="color:var(--accent-color);">第1ターン</b>
-                
-                <!-- 対戦相手ライフ管理エリア -->
-                <div style="background:#252525; padding:3px 8px; border-radius:4px; display:flex; align-items:center; gap:6px; border:1px solid var(--border-color);">
-                    <span style="font-size:11px; color:var(--text-muted);">相手ライフ:</span>
-                    <button class="mini-btn" style="padding:1px 5px;" onclick="adjustOpponentLife(-5)">-5</button>
-                    <button class="mini-btn" style="padding:1px 5px;" onclick="adjustOpponentLife(-1)">-1</button>
-                    <b id="opponentLifeDisplay" style="color:#e74c3c; font-size:14px; min-width:24px; text-align:center;">40</b>
-                    <button class="mini-btn" style="padding:1px 5px;" onclick="adjustOpponentLife(1)">+1</button>
-                    <button class="mini-btn" style="padding:1px 5px;" onclick="adjustOpponentLife(5)">+5</button>
-                </div>
+            <b id="turnDisplay">第1ターン</b>
 
-                <div class="turn-phases">
-                    <span class="phase-badge active" id="step-untap" onclick="setStep('untap')">アンタップ</span>
-                    <span class="phase-badge" id="step-upkeep" onclick="setStep('upkeep')">アップキープ</span>
-                    <span class="phase-badge" id="step-draw" onclick="setStep('draw')" title="ドロー">ドロー</span>
-                    <span class="phase-badge" id="step-main1" onclick="setStep('main1')">メイン1</span>
-                    <span class="phase-badge" id="step-combat_begin" onclick="setStep('combat_begin')">戦闘開始</span>
-                    <span class="phase-badge" id="step-combat_attacker" onclick="setStep('combat_attacker')">攻撃</span>
-                    <span class="phase-badge" id="step-combat_blocker" onclick="setStep('combat_blocker')">ブロック</span>
-                    <span class="phase-badge" id="step-combat_damage" onclick="setStep('combat_damage')">ダメージ</span>
-                    <span class="phase-badge" id="step-combat_end" onclick="setStep('combat_end')">戦闘終了</span>
-                    <span class="phase-badge" id="step-main2" onclick="setStep('main2')">メイン2</span>
-                    <span class="phase-badge" id="step-ending" onclick="setStep('ending')">終了</span>
-                    <span class="phase-badge" id="step-cleanup" onclick="setStep('cleanup')">クリーンアップ</span>  
-                    <button class="mini-btn" style="padding:2px 8px; background:var(--accent-color);" onclick="nextStep()">次へ ➡</button>
-                    <button class="mini-btn" style="padding:2px 8px; background:#e67e22;" onclick="nextTurn()">次のターンへ ⏩</button>
-                </div>
+            <div class="turn-phases">
+                <span class="phase-badge active" id="step-untap" onclick="setStep('untap')">アンタップ</span>
+                <span class="phase-badge" id="step-upkeep" onclick="setStep('upkeep')">アップキープ</span>
+                <span class="phase-badge" id="step-draw" onclick="setStep('draw')" title="ドロー">ドロー</span>
+                <span class="phase-badge group-start" id="step-main1" onclick="setStep('main1')">メイン1</span>
+                <span class="phase-badge group-start" id="step-combat_begin" onclick="setStep('combat_begin')">戦闘開始</span>
+                <span class="phase-badge" id="step-combat_attacker" onclick="setStep('combat_attacker')">攻撃</span>
+                <span class="phase-badge" id="step-combat_blocker" onclick="setStep('combat_blocker')">ブロック</span>
+                <span class="phase-badge" id="step-combat_damage" onclick="setStep('combat_damage')">ダメージ</span>
+                <span class="phase-badge" id="step-combat_end" onclick="setStep('combat_end')">戦闘終了</span>
+                <span class="phase-badge group-start" id="step-main2" onclick="setStep('main2')">メイン2</span>
+                <span class="phase-badge group-start" id="step-ending" onclick="setStep('ending')">終了</span>
+                <span class="phase-badge" id="step-cleanup" onclick="setStep('cleanup')">クリーンアップ</span>
             </div>
-            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
-                <button class="secondary-btn" onclick="openTokenModal()" style="border-color:#f1c40f; color:#f1c40f;">🪙 トークン生成</button>
-                <input type="number" id="peekCountInput" value="3" min="1" max="20" style="width:46px; padding:3px 6px;" title="上から見る枚数">
-                <button class="secondary-btn" onclick="openPeekModal()" style="border-color:#3498db; color:#fff;">👀 上から見る</button>
-                <button class="secondary-btn" onclick="untapAll()">⚡ 全アンタップ</button>
-                <button class="secondary-btn" onclick="drawCard()">🃏 1枚引く</button>
-                <button class="secondary-btn" onclick="openSearchModal()">📚 山札確認</button>
+
+            <div class="turn-actions">
+                <button class="secondary-btn accent" onclick="nextStep()" title="次のステップへ進む">次へ ➡<kbd>N</kbd></button>
+                <button class="secondary-btn gold" onclick="nextTurn()" title="次のターンへ進む">次のターンへ ⏩<kbd>T</kbd></button>
             </div>
+
+            <div class="top-spacer"></div>
+
+            <!-- 対戦相手ライフ管理エリア -->
+            <div class="life-block">
+                <span class="life-label">相手ライフ</span>
+                <button class="mini-btn" onclick="adjustOpponentLife(-5)">-5</button>
+                <button class="mini-btn" onclick="adjustOpponentLife(-1)">-1</button>
+                <b id="opponentLifeDisplay">40</b>
+                <button class="mini-btn" onclick="adjustOpponentLife(1)">+1</button>
+                <button class="mini-btn" onclick="adjustOpponentLife(5)">+5</button>
+            </div>
+        </div>
+
+        <div class="play-toolbar">
+            <button class="secondary-btn" onclick="drawCard()" title="山札の上から1枚引く">🃏 1枚引く<kbd>D</kbd></button>
+            <button class="secondary-btn" onclick="untapAll()" title="戦場のカードをすべてアンタップ">⚡ 全アンタップ<kbd>U</kbd></button>
+            <div class="toolbar-sep"></div>
+            <div class="peek-group">
+                <input type="number" id="peekCountInput" value="3" min="1" max="20" title="上から見る枚数">
+                <button class="secondary-btn" onclick="openPeekModal()" title="山札の上から指定枚数を見て、手札・墓地・上下へ振り分ける">👀 枚 上から見る</button>
+            </div>
+            <button class="secondary-btn" onclick="openSearchModal()" title="山札の中身を確認して手札や戦場へ（閉じるとシャッフル）">📚 山札サーチ</button>
+            <button class="secondary-btn gold" onclick="openTokenModal()">🪙 トークン生成</button>
+            <div class="top-spacer"></div>
+            <button class="secondary-btn danger" onclick="confirmResetGame()" title="初手7枚を引き直して最初からやり直す">🔄 ゲームリセット</button>
         </div>
 
         <div class="play-main-layout">
             <div class="play-sidebar">
-                <div style="font-weight:bold; color:#fff; border-bottom:1px solid var(--border-color); padding-bottom:4px;">🎯 マナプール</div>
-                <div style="display:grid; grid-template-columns: repeat(2, 1fr); gap:5px; text-align:center;">
-                    <div style="background:#222; padding:5px 6px; border-radius:4px; display:flex; align-items:center; justify-content:space-between; gap:4px;">
-                        <span style="display:flex; align-items:center; gap:4px;"><i class="ms ms-w"></i><b id="manaW" onclick="editManaPrompt('w')" title="クリックして数値入力" style="cursor:pointer; min-width:14px;">0</b></span>
-                        <span style="display:flex; gap:2px;">
-                            <button class="mini-btn" style="padding:2px 5px;" onclick="adjustMana('w', -1)">-</button>
-                            <button class="mini-btn" style="padding:2px 5px; background:#2ecc71; color:#000; font-weight:bold;" onclick="adjustMana('w', 1)">+</button>
-                        </span>
+                <div class="panel-title">
+                    <span>🎯 マナプール</span>
+                    <button onclick="clearMana()" title="マナプールを空にする">クリア</button>
+                </div>
+                <div class="mana-grid">
+                    <div class="mana-cell" id="manaCellW">
+                        <i class="ms ms-w ms-cost"></i>
+                        <b id="manaW" onclick="editManaPrompt('w')" title="クリックして数値入力">0</b>
+                        <button class="mana-btn" onclick="adjustMana('w', -1)" title="白マナ -1">−</button>
+                        <button class="mana-btn" onclick="adjustMana('w', 1)" title="白マナ +1">＋</button>
                     </div>
-                    <div style="background:#222; padding:5px 6px; border-radius:4px; display:flex; align-items:center; justify-content:space-between; gap:4px;">
-                        <span style="display:flex; align-items:center; gap:4px;"><i class="ms ms-u"></i><b id="manaU" onclick="editManaPrompt('u')" title="クリックして数値入力" style="cursor:pointer; min-width:14px;">0</b></span>
-                        <span style="display:flex; gap:2px;">
-                            <button class="mini-btn" style="padding:2px 5px;" onclick="adjustMana('u', -1)">-</button>
-                            <button class="mini-btn" style="padding:2px 5px; background:#3498db; color:#fff; font-weight:bold;" onclick="adjustMana('u', 1)">+</button>
-                        </span>
+                    <div class="mana-cell" id="manaCellU">
+                        <i class="ms ms-u ms-cost"></i>
+                        <b id="manaU" onclick="editManaPrompt('u')" title="クリックして数値入力">0</b>
+                        <button class="mana-btn" onclick="adjustMana('u', -1)" title="青マナ -1">−</button>
+                        <button class="mana-btn" onclick="adjustMana('u', 1)" title="青マナ +1">＋</button>
                     </div>
-                    <div style="background:#222; padding:5px 6px; border-radius:4px; display:flex; align-items:center; justify-content:space-between; gap:4px;">
-                        <span style="display:flex; align-items:center; gap:4px;"><i class="ms ms-b"></i><b id="manaB" onclick="editManaPrompt('b')" title="クリックして数値入力" style="cursor:pointer; min-width:14px;">0</b></span>
-                        <span style="display:flex; gap:2px;">
-                            <button class="mini-btn" style="padding:2px 5px;" onclick="adjustMana('b', -1)">-</button>
-                            <button class="mini-btn" style="padding:2px 5px; background:#9b59b6; color:#fff; font-weight:bold;" onclick="adjustMana('b', 1)">+</button>
-                        </span>
+                    <div class="mana-cell" id="manaCellB">
+                        <i class="ms ms-b ms-cost"></i>
+                        <b id="manaB" onclick="editManaPrompt('b')" title="クリックして数値入力">0</b>
+                        <button class="mana-btn" onclick="adjustMana('b', -1)" title="黒マナ -1">−</button>
+                        <button class="mana-btn" onclick="adjustMana('b', 1)" title="黒マナ +1">＋</button>
                     </div>
-                    <div style="background:#222; padding:5px 6px; border-radius:4px; display:flex; align-items:center; justify-content:space-between; gap:4px;">
-                        <span style="display:flex; align-items:center; gap:4px;"><i class="ms ms-r"></i><b id="manaR" onclick="editManaPrompt('r')" title="クリックして数値入力" style="cursor:pointer; min-width:14px;">0</b></span>
-                        <span style="display:flex; gap:2px;">
-                            <button class="mini-btn" style="padding:2px 5px;" onclick="adjustMana('r', -1)">-</button>
-                            <button class="mini-btn" style="padding:2px 5px; background:#e74c3c; color:#fff; font-weight:bold;" onclick="adjustMana('r', 1)">+</button>
-                        </span>
+                    <div class="mana-cell" id="manaCellR">
+                        <i class="ms ms-r ms-cost"></i>
+                        <b id="manaR" onclick="editManaPrompt('r')" title="クリックして数値入力">0</b>
+                        <button class="mana-btn" onclick="adjustMana('r', -1)" title="赤マナ -1">−</button>
+                        <button class="mana-btn" onclick="adjustMana('r', 1)" title="赤マナ +1">＋</button>
                     </div>
-                    <div style="background:#222; padding:5px 6px; border-radius:4px; display:flex; align-items:center; justify-content:space-between; gap:4px;">
-                        <span style="display:flex; align-items:center; gap:4px;"><i class="ms ms-g"></i><b id="manaG" onclick="editManaPrompt('g')" title="クリックして数値入力" style="cursor:pointer; min-width:14px;">0</b></span>
-                        <span style="display:flex; gap:2px;">
-                            <button class="mini-btn" style="padding:2px 5px;" onclick="adjustMana('g', -1)">-</button>
-                            <button class="mini-btn" style="padding:2px 5px; background:#27ae60; color:#fff; font-weight:bold;" onclick="adjustMana('g', 1)">+</button>
-                        </span>
+                    <div class="mana-cell" id="manaCellG">
+                        <i class="ms ms-g ms-cost"></i>
+                        <b id="manaG" onclick="editManaPrompt('g')" title="クリックして数値入力">0</b>
+                        <button class="mana-btn" onclick="adjustMana('g', -1)" title="緑マナ -1">−</button>
+                        <button class="mana-btn" onclick="adjustMana('g', 1)" title="緑マナ +1">＋</button>
                     </div>
-                    <div style="background:#222; padding:5px 6px; border-radius:4px; display:flex; align-items:center; justify-content:space-between; gap:4px;">
-                        <span style="display:flex; align-items:center; gap:4px;"><i class="ms ms-c"></i><b id="manaC" onclick="editManaPrompt('c')" title="クリックして数値入力" style="cursor:pointer; min-width:14px;">0</b></span>
-                        <span style="display:flex; gap:2px;">
-                            <button class="mini-btn" style="padding:2px 5px;" onclick="adjustMana('c', -1)">-</button>
-                            <button class="mini-btn" style="padding:2px 5px; background:#7f8c8d; color:#fff; font-weight:bold;" onclick="adjustMana('c', 1)">+</button>
-                        </span>
+                    <div class="mana-cell" id="manaCellC">
+                        <i class="ms ms-c ms-cost"></i>
+                        <b id="manaC" onclick="editManaPrompt('c')" title="クリックして数値入力">0</b>
+                        <button class="mana-btn" onclick="adjustMana('c', -1)" title="無色マナ -1">−</button>
+                        <button class="mana-btn" onclick="adjustMana('c', 1)" title="無色マナ +1">＋</button>
                     </div>
                 </div>
-                <button class="secondary-btn" onclick="clearMana()" style="font-size:10px;">マナクリア</button>
 
-                <div style="font-weight:bold; color:#fff; border-bottom:1px solid var(--border-color); padding-bottom:4px; margin-top:8px;">👑 統率者税</div>
-                <div style="font-size:11px; display:flex; justify-content:space-between; align-items:center;">
+                <div class="panel-title"><span>👑 統率者税</span></div>
+                <div class="tax-row">
                     <span>唱えた回数: <b id="commanderTaxCount">0回</b></span>
-                    <span id="commanderTaxCost" style="color:var(--accent-color);">追加: 0マナ</span>
+                    <span id="commanderTaxCost">追加: 0マナ</span>
                 </div>
-                <div style="display:flex; gap:4px;">
-                    <button class="secondary-btn" style="flex:1;" onclick="adjustCommanderTax(1)">+2マナ</button>
-                    <button class="secondary-btn" style="flex:1;" onclick="adjustCommanderTax(-1)">-2マナ</button>
+                <div class="btn-row">
+                    <button class="secondary-btn" onclick="adjustCommanderTax(-1)">−2マナ</button>
+                    <button class="secondary-btn" onclick="adjustCommanderTax(1)">＋2マナ</button>
                 </div>
 
-                <div style="font-weight:bold; color:#fff; border-bottom:1px solid var(--border-color); padding-bottom:4px; margin-top:8px;">👑 統率者領域</div>
-                <div id="playCommanderZone" style="min-height:100px; display:flex; justify-content:center; align-items:center;"></div>
+                <div class="panel-title"><span>👑 統率者領域</span></div>
+                <div id="playCommanderZone"></div>
 
-                <div style="font-weight:bold; color:#fff; border-bottom:1px solid var(--border-color); padding-bottom:4px; margin-top:8px;">
-                    墓地 <span id="graveyardCount" style="color:var(--text-muted); font-weight:normal;">(0)</span>
+                <div class="panel-title">
+                    <span>🪦 墓地 <span id="graveyardCount" class="count">(0)</span></span>
                 </div>
-                <div id="playGraveyardZone" class="battlefield-row" style="min-height:90px; max-height:130px; overflow-y:auto;"></div>
+                <div id="playGraveyardZone" class="battlefield-row" data-empty="ここへドラッグで墓地へ"></div>
             </div>
 
             <div class="play-board-area">
                 <div class="battlefield-zone">
-                    <div style="font-weight:bold; color:#fff; font-size:11px; display:flex; justify-content:space-between;">
-                        <span>⚔️ 戦場 (非土地・パーマネント) <span id="battlefieldCount" style="color:var(--text-muted);">(0)</span></span>
-                        <span id="playDeckCount" style="color:var(--text-muted);">山札残り: 0枚</span>
+                    <div class="zone-header">
+                        <span>⚔️ 戦場 <span id="battlefieldCount" class="count">(0)</span> <span class="hint">— クリックでタップ / ホバーで操作 / 長押しで操作ボタン固定</span></span>
+                        <span id="playDeckCount">山札残り: 0枚</span>
                     </div>
-                    <div class="battlefield-row" id="battlefieldNonLand"></div>
+                    <div class="battlefield-row" id="battlefieldNonLand" data-empty="土地以外のパーマネントを手札からここへドラッグ"></div>
 
-                    <div style="font-weight:bold; color:#fff; font-size:11px; margin-top:4px;">🏔️ 戦場 (土地)</div>
-                    <div class="battlefield-row" id="battlefieldLand"></div>
+                    <div class="zone-header"><span>🏔️ 土地</span></div>
+                    <div class="battlefield-row" id="battlefieldLand" data-empty="土地を手札からここへドラッグ"></div>
                 </div>
 
-                <div class="hand-zone" id="playHandZone">
-                    <span class="status-text" style="color:var(--text-muted);">ゲームが開始されていません</span>
+                <div class="hand-area">
+                    <div class="zone-header">
+                        <span>✋ 手札 <span id="handCount" class="count">(0)</span></span>
+                        <span class="hint">ドラッグで戦場・墓地へ ／ ホバーでボタン表示</span>
+                    </div>
+                    <div class="hand-zone" id="playHandZone" data-empty="手札はありません"></div>
+                </div>
+
+                <div id="playEmptyState">
+                    <div class="empty-state">
+                        <div class="empty-icon">🎴</div>
+                        <b>デッキがまだ読み込まれていません</b>
+                        <span>「デッキ構築・一覧」でデッキリストを入力して適用すると、ここで一人回しができます。</span>
+                        <button class="primary-btn" onclick="switchTab('builder')">デッキ構築へ戻る</button>
+                    </div>
                 </div>
             </div>
         </div>
@@ -719,116 +1288,153 @@
 
     <!-- トークン生成モーダル -->
     <div class="modal-overlay" id="tokenModal">
-        <div style="background:var(--panel-bg); border:1px solid var(--border-color); width:380px; padding:18px; border-radius:8px; display:flex; flex-direction:column; gap:12px; box-sizing:border-box;">
-            <div style="display:flex; justify-content:space-between; align-items:center;">
-                <b style="color:#fff; font-size:14px;">🪙 トークン生成</b>
-                <button class="icon-btn" onclick="closeTokenModal()">✕</button>
+        <div class="modal-card sm">
+            <div class="modal-head">
+                <b>🪙 トークン生成</b>
+                <button class="icon-btn" onclick="closeTokenModal()" title="閉じる">✕</button>
             </div>
-            <div style="display:flex; flex-direction:column; gap:4px;">
-                <label style="font-size:11px; color:var(--text-muted);">トークン名（例: 宝物、2/2 ゾンビ、手掛かり）</label>
-                <input type="text" id="tokenNameInput" placeholder="トークン名を入力">
-                <div style="display:flex; gap:4px; flex-wrap:wrap; margin-top:4px;">
-                    <button class="mini-btn" style="padding:3px 6px;" onclick="setTokenPreset('宝物', false)">宝物</button>
-                    <button class="mini-btn" style="padding:3px 6px;" onclick="setTokenPreset('手掛かり', false)">手掛かり</button>
-                    <button class="mini-btn" style="padding:3px 6px;" onclick="setTokenPreset('食物', false)">食物</button>
-                    <button class="mini-btn" style="padding:3px 6px;" onclick="setTokenPreset('1/1 人間', false)">1/1 人間</button>
-                    <button class="mini-btn" style="padding:3px 6px;" onclick="setTokenPreset('2/2 ゾンビ', false)">2/2 ゾンビ</button>
+            <div class="modal-body">
+                <div class="field">
+                    <label class="field-label" for="tokenNameInput">トークン名（例: 宝物、2/2 ゾンビ、手掛かり）</label>
+                    <input type="text" id="tokenNameInput" placeholder="トークン名を入力">
+                    <div class="chip-row">
+                        <button class="mini-btn" onclick="setTokenPreset('宝物', false)">宝物</button>
+                        <button class="mini-btn" onclick="setTokenPreset('手掛かり', false)">手掛かり</button>
+                        <button class="mini-btn" onclick="setTokenPreset('食物', false)">食物</button>
+                        <button class="mini-btn" onclick="setTokenPreset('1/1 人間', false)">1/1 人間</button>
+                        <button class="mini-btn" onclick="setTokenPreset('2/2 ゾンビ', false)">2/2 ゾンビ</button>
+                    </div>
+                </div>
+                <div class="inline-row">
+                    <label>生成数 <input type="number" id="tokenCountInput" value="1" min="1" max="50" style="width:64px;"></label>
+                    <label><input type="checkbox" id="tokenIsLandInput"> 土地として戦場に出す</label>
                 </div>
             </div>
-            <div style="display:flex; gap:12px; align-items:center;">
-                <label style="font-size:12px;">生成数: <input type="number" id="tokenCountInput" value="1" min="1" max="50" style="width:60px;"></label>
-                <label style="font-size:12px; display:flex; align-items:center; gap:4px; cursor:pointer;">
-                    <input type="checkbox" id="tokenIsLandInput"> 土地として戦場に出す
-                </label>
+            <div class="modal-foot">
+                <button class="secondary-btn" onclick="closeTokenModal()">キャンセル</button>
+                <button class="primary-btn" onclick="createTokensToBattlefield()">戦場に生成する</button>
             </div>
-            <button class="tab-btn active" style="width:100%;" onclick="createTokensToBattlefield()">戦場に生成する</button>
         </div>
     </div>
 
     <!-- 装着先選択モーダル -->
     <div class="modal-overlay" id="attachModal">
-        <div style="background:var(--panel-bg); border:1px solid var(--border-color); width:400px; max-height:75vh; border-radius:8px; display:flex; flex-direction:column; overflow:hidden; box-sizing:border-box;">
-            <div style="padding:12px; border-bottom:1px solid var(--border-color); display:flex; justify-content:space-between; align-items:center; gap:8px;">
-                <b id="attachModalTitle" style="color:#fff; font-size:13px;">📎 装着先を選択</b>
-                <button class="icon-btn" onclick="closeAttachModal()">✕</button>
+        <div class="modal-card md">
+            <div class="modal-head">
+                <b id="attachModalTitle">📎 装着先を選択</b>
+                <button class="icon-btn" onclick="closeAttachModal()" title="閉じる">✕</button>
             </div>
-            <div id="attachTargetListContainer" style="flex:1; overflow-y:auto; padding:12px; display:flex; flex-direction:column; gap:6px;"></div>
+            <div class="modal-body list" id="attachTargetListContainer"></div>
         </div>
     </div>
 
     <!-- ライブラリー上部確認・操作モーダル -->
     <div class="modal-overlay" id="peekModal">
-        <div style="background:var(--panel-bg); border:1px solid var(--border-color); width:85vw; max-height:85vh; border-radius:8px; display:flex; flex-direction:column; overflow:hidden; box-sizing:border-box;">
-            <div style="padding:12px; border-bottom:1px solid var(--border-color); display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+        <div class="modal-card lg">
+            <div class="modal-head">
                 <div>
-                    <b style="color:#fff;">👀 ライブラリー上部操作</b>
-                    <div id="peekInfoText" style="font-size:11px; color:var(--text-muted); margin-top:2px;"></div>
+                    <b>👀 ライブラリー上部操作</b>
+                    <div id="peekInfoText" class="sub"></div>
                 </div>
-                <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <div class="head-actions">
                     <button class="secondary-btn" onclick="peekAllToTop()">残りを山札の上へ</button>
                     <button class="secondary-btn" onclick="peekAllToBottom()">残りを山札の下へ</button>
                     <button class="secondary-btn" onclick="peekAllShuffle()">残りを戻してシャッフル</button>
-                    <button class="secondary-btn" onclick="closePeekModal()">完了して閉じる</button>
+                    <button class="secondary-btn accent" onclick="closePeekModal()">完了して閉じる</button>
                 </div>
             </div>
-            <div id="peekCardGrid" style="flex:1; overflow-y:auto; padding:16px; display:grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap:12px; align-content:flex-start;"></div>
+            <div class="modal-body grid" id="peekCardGrid"></div>
         </div>
-    </div>
-
-    <!-- 拡大画像モーダル -->
-    <div class="modal-overlay" id="imageModal">
-        <img id="modalImg" src="" alt="Card Image" style="max-height: 80vh; border-radius: 8px; box-shadow: 0 4px 20px rgba(0,0,0,0.8);">
-        <div id="modalCaption" style="margin-top: 12px; color: #fff; font-size: 14px; font-weight: bold;"></div>
     </div>
 
     <!-- 山札サーチモーダル -->
     <div class="modal-overlay" id="searchModal">
-        <div style="background:var(--panel-bg); border:1px solid var(--border-color); width:85vw; height:85vh; border-radius:8px; display:flex; flex-direction:column; overflow:hidden; box-sizing:border-box;">
-            <div style="padding:12px; border-bottom:1px solid var(--border-color); display:flex; justify-content:space-between; align-items:center;">
-                <b style="color:#fff;">📚 山札サーチ / 一覧確認 (クリックして手札や場へ)</b>
-                <button class="secondary-btn" onclick="closeSearchModal()">閉じる (シャッフル)</button>
+        <div class="modal-card lg tall">
+            <div class="modal-head">
+                <div>
+                    <b>📚 山札サーチ / 一覧確認</b>
+                    <div class="sub">カード下のボタンで手札や戦場へ移動できます。閉じると山札をシャッフルします。</div>
+                </div>
+                <button class="secondary-btn accent" onclick="closeSearchModal()">閉じる (シャッフル)</button>
             </div>
-            <div id="searchCardGrid" style="flex:1; overflow-y:auto; padding:16px; display:grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap:12px; align-content:flex-start;"></div>
+            <div class="modal-body grid" id="searchCardGrid"></div>
         </div>
     </div>
 
     <!-- タグ編集モーダル -->
     <div class="modal-overlay" id="tagModal">
-        <div style="background:var(--panel-bg); border:1px solid var(--border-color); width:400px; padding:20px; border-radius:8px; display:flex; flex-direction:column; gap:14px; box-sizing:border-box;">
-            <div style="display:flex; justify-content:space-between; align-items:center;">
-                <b id="tagModalCardName" style="color:#fff; font-size:14px;">カードのタグ編集</b>
-                <button class="icon-btn" onclick="closeTagModal()">✕</button>
+        <div class="modal-card sm" style="width:430px;">
+            <div class="modal-head">
+                <b id="tagModalCardName">カードのタグ編集</b>
+                <button class="icon-btn" onclick="closeTagModal()" title="閉じる">✕</button>
             </div>
-            <div style="font-size:11px; color:var(--text-muted);">アーキタイプ枠 (複数選択可):</div>
-            <div id="roleModalOptions" style="display:grid; grid-template-columns: repeat(2, 1fr); gap:6px;"></div>
-            <div style="font-size:11px; color:var(--text-muted); margin-top:4px;">マナソース (土地やマナ加速用):</div>
-            <div id="manaSourceModalOptions" style="display:grid; grid-template-columns: repeat(3, 1fr); gap:6px;"></div>
-            <button class="tab-btn active" style="margin-top:10px; width:100%;" onclick="closeTagModal()">完了</button>
+            <div class="modal-body">
+                <div class="field">
+                    <div class="field-label">アーキタイプ枠（複数選択可）</div>
+                    <div id="roleModalOptions" class="tag-grid"></div>
+                </div>
+                <div class="field">
+                    <div class="field-label">マナソース（土地やマナ加速用）</div>
+                    <div id="manaSourceModalOptions" class="tag-grid three"></div>
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button class="primary-btn" onclick="closeTagModal()">完了</button>
+            </div>
         </div>
     </div>
 
     <!-- スワップモーダル -->
     <div class="modal-overlay" id="swapModal">
-        <div style="background:var(--panel-bg); border:1px solid var(--border-color); width:450px; max-height:80vh; border-radius:8px; display:flex; flex-direction:column; overflow:hidden; box-sizing:border-box;">
-            <div style="padding:12px; border-bottom:1px solid var(--border-color); display:flex; justify-content:space-between; align-items:center;">
-                <b style="color:#fff;">🔄 メインデッキのカードと入れ替え</b>
-                <button class="icon-btn" onclick="closeSwapModal()">✕</button>
+        <div class="modal-card md">
+            <div class="modal-head">
+                <div>
+                    <b>🔄 メインデッキのカードと入れ替え</b>
+                    <div class="sub">入れ替えたいメインデッキのカードを選択してください</div>
+                </div>
+                <button class="icon-btn" onclick="closeSwapModal()" title="閉じる">✕</button>
             </div>
-            <div style="padding:12px; font-size:11px; color:var(--text-muted);">入れ替えたいメインデッキのカードを選択してください:</div>
-            <div id="swapCardListContainer" style="flex:1; overflow-y:auto; padding:0 12px 12px 12px; display:flex; flex-direction:column; gap:6px;"></div>
+            <div class="modal-body list" id="swapCardListContainer"></div>
         </div>
     </div>
 
     <!-- 画像選択・変更用モーダル -->
     <div id="imageAssignModal" class="modal-overlay" style="display: none;">
-        <div class="modal-content" style="background: #1e1e1e; padding: 20px; border-radius: 8px; max-width: 600px; width: 90%; max-height: 80vh; overflow-y: auto; color: #fff;">
-            <h3 id="imageAssignModalTitle" style="margin-top: 0; margin-bottom: 15px; font-size: 16px; border-bottom: 1px solid #444; padding-bottom: 8px;">カード画像の選択</h3>
-            <div id="imageAssignResults" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 10px;"></div>
-            <div style="text-align: right; margin-top: 15px;">
-                <button class="secondary-btn" onclick="closeImageAssignModal()" style="padding: 6px 14px; background: #444; color: #fff; border: none; border-radius: 4px; cursor: pointer;">閉じる</button>
+        <div class="modal-card img">
+            <div class="modal-head">
+                <h3 id="imageAssignModalTitle" style="flex:1;">カード画像の選択</h3>
+            </div>
+            <div class="modal-body">
+                <div id="imageAssignResults"></div>
+            </div>
+            <div class="modal-foot">
+                <button class="secondary-btn" onclick="closeImageAssignModal()">閉じる</button>
             </div>
         </div>
     </div>
+
+    <!-- 拡大画像モーダル -->
+    <div class="modal-overlay" id="imageModal">
+        <img id="modalImg" src="" alt="Card Image">
+        <div id="modalCaption"></div>
+    </div>
+
+    <!-- 確認・入力ダイアログ（alert / confirm / prompt の代替） -->
+    <div class="modal-overlay" id="dialogModal">
+        <div class="modal-card sm">
+            <div class="modal-head"><b id="dialogTitle"></b></div>
+            <div class="modal-body">
+                <div id="dialogMessage"></div>
+                <input type="text" id="dialogInput" style="display:none;">
+            </div>
+            <div class="modal-foot">
+                <button class="secondary-btn" id="dialogCancelBtn">キャンセル</button>
+                <button class="primary-btn" id="dialogOkBtn">OK</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="hoverPreview"><img src="" alt=""></div>
 
     <div class="toast-message" id="toastMessage">通知メッセージ</div>
 
