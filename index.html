@@ -161,6 +161,14 @@
             padding: 9px 14px;
             font-size: 13px;
         }
+        .viewer-open-btn {
+            font-family: inherit; cursor: pointer; white-space: nowrap; flex-shrink: 0;
+            background: var(--accent); border: 1px solid var(--accent); color: #fff;
+            font-size: 14px; font-weight: 700; padding: 9px 18px; border-radius: 9px;
+            box-shadow: 0 2px 10px rgba(91, 140, 255, 0.35); transition: background 0.12s, transform 0.05s;
+        }
+        .viewer-open-btn:hover { background: var(--accent-strong); border-color: var(--accent-strong); }
+        .viewer-open-btn:active { transform: translateY(1px); }
         .primary-btn:hover { background: var(--accent-strong); border-color: var(--accent-strong); }
         .primary-btn.danger { background: var(--danger); border-color: var(--danger); }
         .primary-btn.block { width: 100%; text-align: center; }
@@ -992,6 +1000,7 @@
         #imageModal.single .viewer-nav { display: none; }
         .viewer-btn { position: absolute; border: 1px solid var(--border-strong); background: rgba(20, 24, 33, 0.85); color: #fff; border-radius: 50%; cursor: pointer; display: flex; align-items: center; justify-content: center; line-height: 1; padding: 0; transition: background 0.12s; }
         .viewer-btn:hover { background: var(--accent); }
+        .viewer-btn:disabled { opacity: 0.25; cursor: default; background: rgba(20, 24, 33, 0.85); }
         .viewer-close { top: 14px; right: 14px; width: 38px; height: 38px; font-size: 16px; }
         .viewer-nav { top: 50%; transform: translateY(-50%); width: 52px; height: 52px; font-size: 34px; padding-bottom: 5px; }
         .viewer-nav.prev { left: 14px; }
@@ -1114,6 +1123,7 @@
         <div class="builder-main">
             <div class="filter-card" id="filterCard" style="display:none;">
                 <div class="deck-stats-panel" id="deckStatsPanel" style="display:none;">
+                    <button class="viewer-open-btn" id="viewerOpenBtn" style="display:none;" onclick="openBuilderViewer()" title="表示中のカードを拡大して1枚ずつ見ます（← → キーやスワイプで移動）">🔍 1枚ずつ見る</button>
                     <div class="deck-total">
                         総枚数 <span id="totalDeckCount">0</span>
                     </div>
@@ -1127,7 +1137,6 @@
                         <div class="stat-badge" id="badge-enchantment" onclick="filterCardType('enchantment')">エンチャント <span id="statEnchantment">0</span></div>
                         <div class="stat-badge" id="badge-planeswalker" onclick="filterCardType('planeswalker')">PW <span id="statPlaneswalker">0</span></div>
                     </div>
-                    <button class="secondary-btn" id="viewerOpenBtn" style="display:none;" onclick="openBuilderViewer()" title="表示中のカードを拡大して1枚ずつ見ます（← → キーやスワイプで移動）">🔍 1枚ずつ見る</button>
                     <button class="secondary-btn accent" id="bulkFetchBtn" style="display:none;" onclick="fetchMissingCardData()" title="画像やカード情報（タイプ・マナコスト）が未取得のカードを Scryfall から名前の完全一致で検索して、まとめて設定します。設定済みの画像は変更しません"></button>
                 </div>
 

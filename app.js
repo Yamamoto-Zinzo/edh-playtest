@@ -1149,10 +1149,16 @@ function renderCardViewer() {
         flipBtn.innerText = showBack ? '🔄 表面へ' : '🔄 裏面を見る';
     }
 
+    // 先頭・末尾では、それ以上進めない側のボタンを無効にする
+    const prevBtn = document.getElementById('viewerPrevBtn');
+    const nextBtn = document.getElementById('viewerNextBtn');
+    if (prevBtn) prevBtn.disabled = viewerIndex <= 0;
+    if (nextBtn) nextBtn.disabled = viewerIndex >= viewerItems.length - 1;
+
     // 前後のカードを先読みしておく
     if (many) {
         [-1, 1].forEach(d => {
-            const n = viewerItems[(viewerIndex + d + viewerItems.length) % viewerItems.length];
+            const n = viewerItems[viewerIndex + d];
             if (n && n.imageUrl) { const pre = new Image(); pre.src = n.imageUrl; }
         });
     }
@@ -1160,7 +1166,10 @@ function renderCardViewer() {
 
 function stepCardViewer(delta) {
     if (viewerItems.length < 2) return;
-    viewerIndex = (viewerIndex + delta + viewerItems.length) % viewerItems.length;
+    // 先頭・末尾では止まる（反対側へは回り込まない）
+    const next = Math.min(Math.max(viewerIndex + delta, 0), viewerItems.length - 1);
+    if (next === viewerIndex) return;
+    viewerIndex = next;
     viewerShowBack = false;
     renderCardViewer();
 }
