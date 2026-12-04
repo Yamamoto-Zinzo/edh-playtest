@@ -1,0 +1,9 @@
+{
+  "name": "edh-playtest",
+  "private": true,
+  "description": "EDH デッキ構築 ＆ 一人回しツール（ブラウザだけで動く。依存パッケージなし）",
+  "scripts": {
+    "test": "node --test",
+    "start": "python3 -m http.server 8765 --bind 127.0.0.1"
+  }
+}
