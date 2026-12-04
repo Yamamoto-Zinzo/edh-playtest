@@ -1,0 +1,238 @@
+// デッキの保存と切り替え。
+// localStorage への保存・読み込み、デッキの新規作成・改名・削除、ファイルへの書き出し・読み込み。
+
+function initDecksStorage() {
+    const saved = localStorage.getItem('edh_decks_data');
+    if (saved) {
+        try { decksData = JSON.parse(saved); } catch (e) { decksData = {}; }
+    }
+
+    if (Object.keys(decksData).length === 0) {
+        decksData = {
+            "deck_default": {
+                name: "サンプルデッキ",
+                list: "1 統率者の名前\n1 太陽の指輪\n1 平地",
+                candidate: "1 思考の器"
+            }
+        };
+    }
+
+    for (let id in decksData) {
+        if (decksData[id].candidate === undefined) {
+            decksData[id].candidate = "";
+        }
+    }
+
+    const ids = Object.keys(decksData);
+    currentDeckId = ids[0];
+    updateDeckSelectorOptions();
+    loadCurrentDeckIntoTextarea();
+}
+
+function saveDecksToStorage() {
+    const deckInput = document.getElementById('deckInput');
+    const candidateInput = document.getElementById('candidateInput');
+    if (currentDeckId && decksData[currentDeckId]) {
+        if (deckInput) decksData[currentDeckId].list = deckInput.value;
+        if (candidateInput) decksData[currentDeckId].candidate = candidateInput.value;
+        
+        if (!decksData[currentDeckId].customCardData) {
+            decksData[currentDeckId].customCardData = {};
+        }
+        let customCardData = decksData[currentDeckId].customCardData;
+
+        const saveCardCustom = (c) => {
+            if (!c || !c.name) return;
+            // カード情報が未取得のときは、保存済みの情報を空で上書きしない
+            const prev = customCardData[c.name] || {};
+            const hasData = hasCardData(c);
+            // 未取得のカードに自動で付いた仮のタグは保存しない（取得後のタグを上書きしてしまうため）
+            const provisional = looksLikePlaceholderCard(c);
+            // ルール文は、Scryfall から取得できているとき（producedMana がある）だけ保存する
+            const fetched = hasData && Array.isArray(c.producedMana);
+            customCardData[c.name] = {
+                roles: provisional ? prev.roles : [...(c.roles || [])],
+                manaSources: provisional ? prev.manaSources : [...(c.manaSources || [])],
+                imageUrl: c.imageUrl,
+                backFace: c.backFace ? { ...c.backFace } : null,
+                typeLine: hasData ? c.typeLine : prev.typeLine,
+                manaCost: hasData ? c.manaCost : prev.manaCost,
+                oracleText: fetched ? (c.oracleText || '') : prev.oracleText,
+                cmc: hasData ? c.cmc : prev.cmc,
+                isLand: hasData ? c.isLand : prev.isLand,
+                producedMana: Array.isArray(c.producedMana) ? [...c.producedMana] : prev.producedMana
+            };
+        };
+
+        if (masterCommander) saveCardCustom(masterCommander);
+        (masterDeck || []).forEach(saveCardCustom);
+        (candidateDeck || []).forEach(saveCardCustom);
+    }
+    localStorage.setItem('edh_decks_data', JSON.stringify(decksData));
+}
+
+function updateDeckSelectorOptions(selectId = currentDeckId) {
+    const selector = document.getElementById('deckSelector');
+    if (!selector) return;
+    selector.innerHTML = '';
+    for (let id in decksData) {
+        const opt = document.createElement('option');
+        opt.value = id;
+        opt.innerText = decksData[id].name;
+        if (id === selectId) opt.selected = true;
+        selector.appendChild(opt);
+    }
+}
+
+function loadCurrentDeckIntoTextarea() {
+    const textarea = document.getElementById('deckInput');
+    const candidateArea = document.getElementById('candidateInput');
+    if (decksData[currentDeckId]) {
+        if (textarea) textarea.value = decksData[currentDeckId].list || '';
+        if (candidateArea) candidateArea.value = decksData[currentDeckId].candidate || '';
+    }
+}
+
+// 読み込み済みのカードを破棄する（別デッキへタグ等が混ざらないようにする）
+function resetLoadedDeckState() {
+    bulkFetchToken++;
+    masterCommander = null;
+    masterDeck = [];
+    candidateDeck = [];
+}
+
+function switchSelectedDeck() {
+    saveDecksToStorage();
+    const selector = document.getElementById('deckSelector');
+    if (!selector) return;
+    resetLoadedDeckState();
+    currentDeckId = selector.value;
+    loadCurrentDeckIntoTextarea();
+    loadDeckData({ silent: true });
+    showToast("「" + decksData[currentDeckId].name + "」に切り替えました");
+}
+
+async function createNewDeck() {
+    const input = await uiPrompt('新規デッキ', '新しいデッキの名前を入力してください', 'マイデッキ');
+    const name = input ? input.trim() : '';
+    if (!name) return;
+
+    saveDecksToStorage();
+    resetLoadedDeckState();
+    const newId = 'deck_' + Date.now();
+    decksData[newId] = { name: name, list: "1 統率者の名前\n1 平地", candidate: "" };
+    currentDeckId = newId;
+    updateDeckSelectorOptions(newId);
+    loadCurrentDeckIntoTextarea();
+    loadDeckData({ silent: true });
+    showToast("「" + name + "」を作成しました");
+}
+
+async function renameCurrentDeck() {
+    if (!currentDeckId || !decksData[currentDeckId]) return;
+    const currentName = decksData[currentDeckId].name;
+    const input = await uiPrompt('デッキ名の変更', 'デッキの新しい名前を入力してください', currentName);
+    const newName = input ? input.trim() : '';
+    if (!newName || newName === currentName) return;
+
+    decksData[currentDeckId].name = newName;
+    saveDecksToStorage();
+    updateDeckSelectorOptions(currentDeckId);
+    showToast("デッキ名を「" + newName + "」に変更しました");
+}
+
+async function deleteCurrentDeck() {
+    const ids = Object.keys(decksData);
+    if (ids.length <= 1) { showToast('最後のデッキは削除できません', 'warn'); return; }
+    const deckName = decksData[currentDeckId].name;
+    const ok = await uiConfirm('デッキの削除', 'デッキ「' + deckName + '」を削除します。この操作は取り消せません。', '削除する', true);
+    if (!ok) return;
+
+    resetLoadedDeckState();
+    delete decksData[currentDeckId];
+    const remainingIds = Object.keys(decksData);
+    currentDeckId = remainingIds[0];
+    localStorage.setItem('edh_decks_data', JSON.stringify(decksData));
+    updateDeckSelectorOptions(currentDeckId);
+    loadCurrentDeckIntoTextarea();
+    loadDeckData({ silent: true });
+    showToast("デッキ「" + deckName + "」を削除しました");
+}
+
+function copyDeckList() {
+    const text = document.getElementById('deckInput').value;
+    navigator.clipboard.writeText(text).then(() => {
+        showToast('メインデッキリストをコピーしました！');
+    });
+}
+
+function copyCandidateList() {
+    const text = document.getElementById('candidateInput').value;
+    navigator.clipboard.writeText(text).then(() => {
+        showToast('候補カードリストをコピーしました！');
+    });
+}
+
+function exportDeckFile() {
+    saveDecksToStorage();
+    if (!currentDeckId || !decksData[currentDeckId]) return;
+
+    const deckObj = decksData[currentDeckId];
+    let exportContent = "[Deck]\n" + deckObj.list + "\n\n[Candidate]\n" + (deckObj.candidate || '');
+    const blob = new Blob([exportContent], { type: 'text/plain;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    
+    const a = document.createElement('a');
+    a.href = url;
+    const safeName = deckObj.name.replace(/[\\/:*?"<>|]/g, '_');
+    a.download = safeName + ".txt";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+
+    showToast("「" + deckObj.name + ".txt」をダウンロードしました");
+}
+
+function importDeckFile(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = async function(e) {
+        const text = e.target.result;
+        const textarea = document.getElementById('deckInput');
+        const candidateArea = document.getElementById('candidateInput');
+        event.target.value = '';
+
+        // 選択中のデッキに中身があるときは、上書きする前に確認する
+        const hasContent = !!((textarea && textarea.value.trim()) || (candidateArea && candidateArea.value.trim()));
+        if (hasContent) {
+            const current = (currentDeckId && decksData[currentDeckId] && decksData[currentDeckId].name) || '選択中のデッキ';
+            const ok = await uiConfirm('デッキの読込', '「' + current + '」のリストと名前を「' + file.name + '」の内容で置き換えます。元に戻せません。\n残したい場合は、先に「新規デッキ」を作ってから読み込んでください。', '置き換える', true);
+            if (!ok) return;
+        }
+
+        if (text.includes('[Candidate]')) {
+            let parts = text.split('[Candidate]');
+            let mainPart = parts[0].replace('[Deck]', '').trim();
+            let candPart = parts[1].trim();
+            if (textarea) textarea.value = mainPart;
+            if (candidateArea) candidateArea.value = candPart;
+        } else {
+            if (textarea) textarea.value = text.replace('[Deck]', '').trim();
+            // 候補の区切りが無いファイルでは、前のデッキの候補を残さない
+            if (candidateArea) candidateArea.value = '';
+        }
+        
+        saveDecksToStorage();
+        const baseName = file.name.replace(/\.[^/.]+$/, "");
+        if (currentDeckId && decksData[currentDeckId]) {
+            decksData[currentDeckId].name = baseName;
+            updateDeckSelectorOptions(currentDeckId);
+        }
+        loadDeckData({ silent: true });
+        showToast("「" + file.name + "」をインポートしました！");
+    };
+    reader.readAsText(file);
+}
