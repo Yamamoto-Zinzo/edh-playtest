@@ -3031,7 +3031,7 @@ function runHandSimulation() {
         '<tbody>' + rows + '</tbody></table></div>' +
         '<div><p class="sim-title">初手の土地枚数の分布　<span style="font-weight:400; color:var(--text-dim);">土地2〜4枚の初手: <b style="color:#5fd38d;">' + pct(keep) + '</b></span></p>' +
         '<div class="sim-dist">' + distCols + '</div></div>' +
-        '<p class="sim-note">種別はカードの第1面で数えます（表がソーサリーで裏が土地の両面カードはソーサリー扱い）。複数のタイプを持つカードは 土地 → クリーチャー → インスタント → ソーサリー → アーティファクト → エンチャント の順で最初に当てはまるものに数えます。毎回無作為に引くので、実行のたびに数値は少し変わります。' +
+        '<p class="sim-note">種別はカードの第1面で数えます（表がソーサリーで裏が土地の両面カードはソーサリー扱い）。複数のタイプを持つカードは 土地 → クリーチャー → インスタント → ソーサリー → アーティファクト → エンチャント の順で最初に当てはまるものに数えます。' +
         (unknown > 0 ? '<br><b style="color:var(--warn);">カード情報が未取得のカードが ' + unknown + '枚あり、「その他」に入っています。</b>' : '') + '</p>';
 }
 
