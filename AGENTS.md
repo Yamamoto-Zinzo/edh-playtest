@@ -9,17 +9,21 @@
 
 - デッキ構築: デッキリストの読み込み、カード検索、役割タグ、各種チェッカー、マナカーブ、ターン別の出せるマナ、初手7枚の確認
 - 一人回し: 盤面、マナプール、トークン、カウンター、装着、ライブラリー操作
+- 価格調査: カードリストの価格を Wisdom Guild / WONDER のショップ価格サーチで調べ、最安の買い方（バラ買い・1店まとめ）とショップ比較を表示
 
-サーバー側の処理はありません。カード情報は Scryfall API から取得し、デッキとカード情報はブラウザの localStorage に保存します。
+カード情報は Scryfall API からブラウザが直接取得し、デッキ・カード情報・価格調査の結果はブラウザの localStorage に保存します。
+サーバー側の処理は `server.js` の中継だけです（WONDER は CORS を許可していないため、HTML を取得して JSON に変換して返す）。価格調査以外の機能は静的配信だけで動きます。
 
 ## 動かし方
 
 ビルドは不要で、依存パッケージもありません。
 
 ```sh
-npm start        # http://127.0.0.1:8765/index.html で開く（python3 の簡易サーバー）
+npm start        # http://127.0.0.1:8765/index.html で開く（node server.js。静的配信 + 価格調査の中継）
 npm test         # テスト（Node.js 18 以上。node --test を使う）
 ```
+
+`python3 -m http.server` などの静的サーバーでも開けますが、その場合は価格調査タブだけ使えません（画面にその旨が出ます）。
 
 ## ファイル構成
 
@@ -27,6 +31,7 @@ npm test         # テスト（Node.js 18 以上。node --test を使う）
 index.html          画面の HTML（イベントは onclick などの属性で関数を直接呼ぶ）
 css/style.css       スタイル
 js/                 機能ごとのスクリプト（下の表）
+server.js           ローカルサーバー（静的配信と、価格調査のための WONDER 中継。Node.js 18 以上、依存なし）
 tests/              テスト（*.test.js）と、その補助（helpers/）
 ```
 
@@ -50,14 +55,18 @@ tests/              テスト（*.test.js）と、その補助（helpers/）
 | `play.js` | 一人回しの操作（ターン、マナ、カードの移動、ドラッグ＆ドロップ） | 触る |
 | `play-modals.js` | 一人回しのモーダル（検索、トークン、カウンター、装着、山札の上を見る） | 触る |
 | `play-board.js` | 一人回しの盤面の描画 | 触る |
+| `price-search.js` | 価格調査の計算（入力行の解釈、最安の買い方、ショップ別集計、表データ） | 触らない |
+| `price-search-ui.js` | 価格調査画面（検索条件、取得、結果の描画、カード画像のポップオーバー、保存と復元） | 触る |
 | `main.js` | 起動処理（保存データの復元、イベント登録） | 触る |
+
+`server.js` はブラウザでは読み込まず、`npm start` で Node.js が実行します。`/api/search` が WONDER の検索結果を JSON で返し、`/api/resolve` が「売り場」リンクのリダイレクト先を返します。HTML の解析関数は `module.exports` から取り出せるので、テストは `require('../server.js')` で行います（require しても listen はしません）。
 
 ## 守ること
 
 ### 構成
 
 - **ビルドなし・依存なしを保つ。** フレームワーク、バンドラー、npm パッケージ、TypeScript を持ち込まない。入れたい場合は先に相談する。
-- **`import` / `export` を使わない。** すべてのファイルは `<script>` で読み込む素のスクリプトで、1つのグローバルスコープを共有する。別ファイルの関数や変数はそのまま呼べる。
+- **`import` / `export` を使わない。** `js/` のファイルはすべて `<script>` で読み込む素のスクリプトで、1つのグローバルスコープを共有する。別ファイルの関数や変数はそのまま呼べる。例外は `server.js` だけで、これは Node.js が実行する CommonJS（`require` / `module.exports`）のファイルで、ブラウザでは読み込まない。
 - **ファイルのトップレベルでは宣言だけを書く。** 読み込み時に実行する処理は `main.js` の `DOMContentLoaded` の中に書く（他のファイルの関数が、まだ読み込まれていないことがあるため）。
 - **`index.html` や生成する HTML の `onclick` などから呼ぶ関数は、トップレベルの `function` で定義する。** 名前を変えるときは、HTML 側と文字列で組み立てている箇所も検索して直す。
 - **ファイルを足したら `index.html` の `<script>` と、このファイルの表に追加する。** `core.js` を最初、`main.js` を最後にする。
@@ -70,6 +79,8 @@ tests/              テスト（*.test.js）と、その補助（helpers/）
   - `edh_decks_data`: デッキ一覧（デッキ名、リスト、候補、カードごとの設定）
   - `edh_card_data_cache_v1`: カード情報のキャッシュ
   - `edh_card_search_mode`: 検索モード
+  - `edh_price_cards` / `edh_price_options` / `edh_price_results` / `edh_price_images_v1`: 価格調査のカードリスト、検索条件、前回の結果、カード画像の URL
+- **WONDER（wonder.wisdom-guild.net）への問い合わせは必ず `server.js` の `fetchUpstream` を通す。** 2 秒以上間隔を空けて1件ずつ送り、同じ検索は 10 分キャッシュする仕組みが入っている。WONDER の `robots.txt` は検索ページのクロールを禁止しているため、人が操作したときだけ検索する個人利用の前提を崩さない（自動で繰り返す処理を足さない）。
 - **Scryfall への問い合わせは必ず `scryfallSearch`（`scryfall.js`）を通す。** 間隔を空けて1件ずつ送り、利用制限にかかったら待つ仕組みが入っている。`fetch` を直接書かない。一度に大量の問い合わせを出す処理も足さない。
 - **カード名や外部から来た文字列を `innerHTML` に入れるときは `escapeHtml` を通す。**
 

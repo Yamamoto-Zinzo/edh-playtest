@@ -6,8 +6,10 @@ window.addEventListener('DOMContentLoaded', () => {
 
     const tabBuilder = document.getElementById('tabBuilder');
     const tabPlay = document.getElementById('tabPlay');
+    const tabPrice = document.getElementById('tabPrice');
     if (tabBuilder) tabBuilder.addEventListener('click', () => switchTab('builder'));
     if (tabPlay) tabPlay.addEventListener('click', () => switchTab('play'));
+    if (tabPrice) tabPrice.addEventListener('click', () => switchTab('price'));
 
     const loadDeckBtn = document.getElementById('loadDeckBtn');
     if (loadDeckBtn) loadDeckBtn.addEventListener('click', loadDeckData);
@@ -134,6 +136,7 @@ window.addEventListener('DOMContentLoaded', () => {
     });
 
     initHoverPreview();
+    initPriceSearch();
 
     if (document.getElementById('playGraveyardZone')) setupDropZone(document.getElementById('playGraveyardZone'), (e) => dropToZone(e, 'graveyard'));
     if (document.getElementById('playHandZone')) setupDropZone(document.getElementById('playHandZone'), (e) => dropToZone(e, 'hand'));

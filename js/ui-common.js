@@ -129,23 +129,18 @@ function showToast(message, type) {
     toastTimer = setTimeout(() => { toast.classList.remove('show'); }, type === 'warn' ? 3200 : 2200);
 }
 
+// tabName: 'builder' | 'play' | 'price'
 function switchTab(tabName) {
-    const tabBuilder = document.getElementById('tabBuilder');
-    const tabPlay = document.getElementById('tabPlay');
-    const viewBuilder = document.getElementById('viewBuilder');
-    const viewPlay = document.getElementById('viewPlay');
+    const tabs = { builder: 'Builder', play: 'Play', price: 'Price' };
+    const name = tabs[tabName] ? tabName : 'play';
+    Object.keys(tabs).forEach(key => {
+        const btn = document.getElementById('tab' + tabs[key]);
+        const view = document.getElementById('view' + tabs[key]);
+        if (btn) btn.classList.toggle('active', key === name);
+        if (view) view.classList.toggle('active', key === name);
+    });
 
-    if (tabBuilder) tabBuilder.classList.remove('active');
-    if (tabPlay) tabPlay.classList.remove('active');
-    if (viewBuilder) viewBuilder.classList.remove('active');
-    if (viewPlay) viewPlay.classList.remove('active');
-
-    if (tabName === 'builder') {
-        if (tabBuilder) tabBuilder.classList.add('active');
-        if (viewBuilder) viewBuilder.classList.add('active');
-    } else {
-        if (tabPlay) tabPlay.classList.add('active');
-        if (viewPlay) viewPlay.classList.add('active');
+    if (name === 'play') {
         const validCards = (masterDeck || []).filter(c => c && typeof c === 'object');
         const emptyState = document.getElementById('playEmptyState');
         if (emptyState) emptyState.style.display = (masterCommander || validCards.length > 0) ? 'none' : 'flex';
