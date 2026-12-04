@@ -204,6 +204,24 @@
         #openingHandCaption { text-align: center; padding: 0 16px 14px; min-height: 20px; font-size: 14px; font-weight: 600; color: #fff; }
         #openingHandCaption.hint { color: var(--muted); font-weight: 400; font-size: 12px; }
         @media (max-width: 700px) { #openingHandModal { --oh-w: min(29vw, 32vh); --oh-overlap: 0.64; } }
+        /* 初手7枚の検証結果 */
+        .sim-title { font-size: 12.5px; font-weight: 700; color: #fff; margin: 0 0 6px; }
+        .sim-note { font-size: 11px; color: var(--muted); line-height: 1.5; margin: 0; }
+        .sim-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+        .sim-table th { text-align: right; font-weight: 600; color: var(--muted); font-size: 11px; padding: 4px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+        .sim-table th:first-child, .sim-table td:first-child { text-align: left; }
+        .sim-table td { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--border); color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+        .sim-table td.bar-cell { width: 34%; padding-left: 12px; }
+        .sim-bar { height: 8px; border-radius: 4px; background: var(--surface-3); overflow: hidden; }
+        .sim-bar > i { display: block; height: 100%; border-radius: 4px; background: linear-gradient(90deg, var(--accent), #8fb0ff); }
+        .sim-share { font-weight: 700; color: #fff; }
+        .sim-dist { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; align-items: end; height: 150px; }
+        .sim-dist-col { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; font-size: 11px; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+        .sim-dist-col .v { margin-bottom: 3px; }
+        .sim-dist-col .b { width: 100%; max-width: 46px; border-radius: 4px 4px 0 0; background: var(--surface-3); min-height: 2px; }
+        .sim-dist-col.good .b { background: linear-gradient(180deg, #5fd38d, #2f9e62); }
+        .sim-dist-col.good .v { color: #fff; font-weight: 700; }
+        .sim-dist-col .l { margin-top: 4px; color: var(--muted); }
         .viewer-open-btn:hover { background: var(--accent-strong); border-color: var(--accent-strong); }
         .viewer-open-btn:active { transform: translateY(1px); }
         .primary-btn:hover { background: var(--accent-strong); border-color: var(--accent-strong); }
@@ -347,11 +365,23 @@
 
         #searchResults { display: flex; flex-direction: column; gap: 4px; max-height: 230px; overflow-y: auto; }
         #searchResults:empty { display: none; }
+        #searchResults.text-mode { max-height: 420px; }
+        .search-mode-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0; }
+        .search-mode-toggle { display: inline-flex; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
+        .search-mode-toggle button { font-family: inherit; background: var(--surface-2); border: 0; color: var(--text-dim); font-size: 11px; padding: 4px 9px; cursor: pointer; }
+        .search-mode-toggle button + button { border-left: 1px solid var(--border); }
+        .search-mode-toggle button.active { background: var(--accent); color: #fff; font-weight: 700; }
+        .search-opt { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--text-dim); cursor: pointer; }
+        .search-opt input { margin: 0; accent-color: var(--accent); }
+        .search-result-item .sr-text { margin-top: 2px; font-size: 10px; line-height: 1.35; color: var(--muted); word-break: break-all; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+        .search-result-item .sr-type { color: var(--text-dim); font-weight: 600; }
         .search-results-head {
             display: flex; justify-content: space-between; align-items: center;
             font-size: 11px; color: var(--muted);
         }
-        .search-results-head button { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 11px; padding: 2px 4px; }
+        .search-results-head { align-items: flex-start; gap: 8px; }
+        .search-results-head .srh-sub { display: block; font-size: 10px; opacity: 0.8; margin-top: 1px; }
+        .search-results-head button { white-space: nowrap; flex-shrink: 0; background: none; border: none; color: var(--muted); cursor: pointer; font-size: 11px; padding: 2px 4px; }
         .search-results-head button:hover { color: #fff; }
         .search-result-item {
             display: flex; align-items: center; gap: 8px;
@@ -361,7 +391,7 @@
             border-radius: var(--radius-sm);
         }
         .search-result-item img { width: 38px; height: 53px; object-fit: cover; border-radius: 3px; cursor: pointer; flex-shrink: 0; }
-        .search-result-item .sr-name { flex: 1; font-size: 11.5px; color: var(--text); word-break: break-all; }
+        .search-result-item .sr-name { flex: 1; min-width: 0; font-size: 11.5px; color: var(--text); word-break: normal; overflow-wrap: anywhere; }
         .search-result-item .sr-actions { display: flex; flex-direction: column; gap: 3px; }
         .search-result-item .secondary-btn { padding: 2px 7px; font-size: 10.5px; }
 
@@ -1130,6 +1160,15 @@
                         <input type="text" id="cardSearchInput" placeholder="カード名（日本語 / 英語）" style="flex:1;">
                         <button class="icon-btn wide" id="searchCardBtn">🔍 検索</button>
                     </div>
+                    <div class="search-mode-row">
+                        <div class="search-mode-toggle" id="searchModeToggle" role="group" aria-label="検索方法">
+                            <button type="button" data-mode="name" class="active" title="カード名で検索します">カード名</button>
+                            <button type="button" data-mode="text" title="カード名・タイプ・テキストに語句を含むカードを探します。空白で区切るとすべてを含むカードに絞り込みます">テキスト（全文）</button>
+                        </div>
+                        <label id="searchTextOptions" class="search-opt" style="display:none;" title="統率者の固有色に収まるカードだけを表示します。統率者が未設定のときは全色から探します">
+                            <input type="checkbox" id="searchLimitToCommander" checked> 統率者の色に限定
+                        </label>
+                    </div>
                     <div id="searchResults"></div>
                 </div>
 
@@ -1491,11 +1530,29 @@
                 </div>
                 <div class="head-actions">
                     <button class="secondary-btn accent" onclick="drawOpeningHand()" title="デッキから7枚をランダムに引き直します (R)">🔀 引き直す</button>
+                    <button class="secondary-btn gold" onclick="openHandSimulation()" title="初手7枚を100万回引いて、カード種別ごとの割合を集計します">📊 100万回検証</button>
                     <button class="secondary-btn" onclick="closeOpeningHand()">閉じる</button>
                 </div>
             </div>
             <div id="openingHandGrid"></div>
             <div id="openingHandCaption" class="hint"></div>
+        </div>
+    </div>
+
+    <!-- 初手7枚の検証（100万回シミュレーション）モーダル -->
+    <div class="modal-overlay" id="handSimModal">
+        <div class="modal-card md" style="width:min(760px, 94vw); max-height:92vh;">
+            <div class="modal-head">
+                <div>
+                    <b>📊 初手7枚の検証</b>
+                    <div id="handSimInfo" class="sub"></div>
+                </div>
+                <div class="head-actions">
+                    <button class="secondary-btn accent" onclick="runHandSimulation()" title="もう一度100万回引いて集計し直します">🔁 もう一度</button>
+                    <button class="secondary-btn" onclick="closeHandSimulation()">閉じる</button>
+                </div>
+            </div>
+            <div class="modal-body" id="handSimBody"></div>
         </div>
     </div>
 
