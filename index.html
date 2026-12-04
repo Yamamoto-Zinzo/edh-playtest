@@ -167,6 +167,43 @@
             font-size: 14px; font-weight: 700; padding: 9px 18px; border-radius: 9px;
             box-shadow: 0 2px 10px rgba(91, 140, 255, 0.35); transition: background 0.12s, transform 0.05s;
         }
+        .viewer-open-btn.hand { background: var(--surface-2); border-color: var(--accent); color: #cfdcff; box-shadow: none; }
+        .viewer-open-btn.hand:hover { background: var(--accent-soft); }
+        .viewer-open-btn.is-disabled, .viewer-open-btn.is-disabled:hover {
+            background: var(--surface-2); border-color: var(--border); color: var(--muted);
+            opacity: 0.55; cursor: not-allowed; box-shadow: none; transform: none;
+        }
+        /* 初手7枚: 少し重ねて扇状に並べ、カーソルを乗せたカードを手前に出す */
+        #openingHandModal { padding: 12px; --oh-w: min(330px, 17.5vw, 36vh); --oh-overlap: 0.36; }
+        #openingHandModal .modal-card { width: min(2300px, 97vw); max-height: 96vh; }
+        #openingHandGrid {
+            display: flex; justify-content: center; align-items: flex-start;
+            padding: calc(var(--oh-w) * 0.40) 16px calc(var(--oh-w) * 0.30);
+            overflow: hidden;
+        }
+        .opening-hand-card {
+            flex: 0 0 auto; width: var(--oh-w); margin-left: calc(var(--oh-w) * var(--oh-overlap) * -1);
+            background: none; border: 0; padding: 0; cursor: zoom-in; font-family: inherit;
+            position: relative; z-index: 1;
+            transform: translateY(var(--oh-y, 0px)) rotate(var(--oh-a, 0deg));
+            transform-origin: 50% 100%;
+        }
+        .opening-hand-card:first-child { margin-left: 0; }
+        .opening-hand-card .oh-inner { display: block; transition: transform 0.16s ease-out; transform-origin: 50% 100%; }
+        .opening-hand-card img, .opening-hand-card .oh-placeholder {
+            width: 100%; aspect-ratio: 63 / 88; border-radius: 4.75% / 3.5%; display: block;
+            box-shadow: -6px 6px 18px rgba(0, 0, 0, 0.55);
+        }
+        .opening-hand-card .oh-placeholder { display: flex; align-items: center; justify-content: center; padding: 10px; text-align: center; background: var(--surface-2); border: 1px dashed var(--border-strong); color: var(--muted); font-size: 13px; box-sizing: border-box; }
+        /* 当たり判定（ボタン）は動かさず、中身だけを持ち上げてちらつきを防ぐ */
+        .opening-hand-card:hover, .opening-hand-card:focus-visible { z-index: 20 !important; outline: none; }
+        .opening-hand-card:hover .oh-inner, .opening-hand-card:focus-visible .oh-inner {
+            transform: rotate(calc(var(--oh-a, 0deg) * -1)) translateY(calc(var(--oh-w) * -0.16)) scale(1.14);
+        }
+        .opening-hand-card:hover img, .opening-hand-card:focus-visible img { box-shadow: 0 14px 40px rgba(0, 0, 0, 0.8), 0 0 0 2px var(--accent); }
+        #openingHandCaption { text-align: center; padding: 0 16px 14px; min-height: 20px; font-size: 14px; font-weight: 600; color: #fff; }
+        #openingHandCaption.hint { color: var(--muted); font-weight: 400; font-size: 12px; }
+        @media (max-width: 700px) { #openingHandModal { --oh-w: min(29vw, 32vh); --oh-overlap: 0.64; } }
         .viewer-open-btn:hover { background: var(--accent-strong); border-color: var(--accent-strong); }
         .viewer-open-btn:active { transform: translateY(1px); }
         .primary-btn:hover { background: var(--accent-strong); border-color: var(--accent-strong); }
@@ -1124,6 +1161,7 @@
             <div class="filter-card" id="filterCard" style="display:none;">
                 <div class="deck-stats-panel" id="deckStatsPanel" style="display:none;">
                     <button class="viewer-open-btn" id="viewerOpenBtn" style="display:none;" onclick="openBuilderViewer()" title="表示中のカードを拡大して1枚ずつ見ます（← → キーやスワイプで移動）">🔍 1枚ずつ見る</button>
+                    <button class="viewer-open-btn hand" id="openingHandBtn" style="display:none;" onclick="openOpeningHand()">🎴 初手7枚を見る</button>
                     <div class="deck-total">
                         総枚数 <span id="totalDeckCount">0</span>
                     </div>
@@ -1440,6 +1478,24 @@
             <div class="modal-foot">
                 <button class="secondary-btn" onclick="closeImageAssignModal()">閉じる</button>
             </div>
+        </div>
+    </div>
+
+    <!-- 初手7枚の確認モーダル -->
+    <div class="modal-overlay" id="openingHandModal">
+        <div class="modal-card lg">
+            <div class="modal-head">
+                <div>
+                    <b>🎴 初手7枚</b>
+                    <div id="openingHandInfo" class="sub"></div>
+                </div>
+                <div class="head-actions">
+                    <button class="secondary-btn accent" onclick="drawOpeningHand()" title="デッキから7枚をランダムに引き直します (R)">🔀 引き直す</button>
+                    <button class="secondary-btn" onclick="closeOpeningHand()">閉じる</button>
+                </div>
+            </div>
+            <div id="openingHandGrid"></div>
+            <div id="openingHandCaption" class="hint"></div>
         </div>
     </div>
 

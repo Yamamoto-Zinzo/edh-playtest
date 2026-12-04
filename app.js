@@ -237,6 +237,12 @@ window.addEventListener('DOMContentLoaded', () => {
     }
 
     initCardViewer();
+    const openingHandModal = document.getElementById('openingHandModal');
+    if (openingHandModal) {
+        openingHandModal.addEventListener('click', (e) => {
+            if (e.target === openingHandModal) closeOpeningHand();
+        });
+    }
 
     const swapModal = document.getElementById('swapModal');
     if (swapModal) {
@@ -279,6 +285,12 @@ window.addEventListener('DOMContentLoaded', () => {
             return;
         }
         if (handleViewerKey(e)) return;
+        // 初手7枚の画面では R で引き直す
+        if (isModalOpen('openingHandModal') && !isModalOpen('imageModal') && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'r') {
+            e.preventDefault();
+            drawOpeningHand();
+            return;
+        }
         handlePlayShortcut(e);
     });
 
@@ -384,13 +396,14 @@ function isModalOpen(id) {
 }
 
 function isAnyModalOpen() {
-    return ['dialogModal', 'imageModal', 'imageAssignModal', 'attachModal', 'tokenModal', 'swapModal', 'tagModal', 'peekModal', 'searchModal'].some(isModalOpen);
+    return ['dialogModal', 'imageModal', 'openingHandModal', 'imageAssignModal', 'attachModal', 'tokenModal', 'swapModal', 'tagModal', 'peekModal', 'searchModal'].some(isModalOpen);
 }
 
 // Esc では一番手前に出ているものだけを閉じる
 function closeTopmostModal() {
     if (isModalOpen('dialogModal')) { closeDialog(null); return; }
     if (isModalOpen('imageModal')) { closeModal(); return; }
+    if (isModalOpen('openingHandModal')) { closeOpeningHand(); return; }
     if (isModalOpen('imageAssignModal')) { closeImageAssignModal(); return; }
     if (isModalOpen('attachModal')) { closeAttachModal(); return; }
     if (isModalOpen('tokenModal')) { closeTokenModal(); return; }
@@ -2694,7 +2707,136 @@ function openBuilderViewer() {
     openCardViewer(items, 0);
 }
 
+// -------------------------------------------------------------------------
+// 初手7枚の確認（デッキ構築画面）
+// -------------------------------------------------------------------------
+const OPENING_HAND_SIZE = 7;
+let openingHandCards = [];
+
+function getDeckTotalCount() {
+    return (masterCommander ? 1 : 0) + (masterDeck || []).length;
+}
+
+// 100枚そろっていないときの警告文。そろっていれば空文字
+function getOpeningHandWarning() {
+    const total = getDeckTotalCount();
+    if (total === 100) return '';
+    return 'デッキが100枚ではありません（現在 ' + total + '枚）。統率者を含めて100枚登録すると初手を確認できます';
+}
+
+function updateOpeningHandButton() {
+    const btn = document.getElementById('openingHandBtn');
+    if (!btn) return;
+    const warning = getOpeningHandWarning();
+    btn.style.display = getDeckTotalCount() > 0 ? '' : 'none';
+    btn.classList.toggle('is-disabled', !!warning);
+    btn.setAttribute('aria-disabled', warning ? 'true' : 'false');
+    btn.title = warning || '統率者を除く99枚から、初手7枚をランダムに引いて表示します';
+    if (!btn.dataset.hoverBound) {
+        // グレーアウト中はカーソルを乗せただけでも警告を出す
+        btn.dataset.hoverBound = '1';
+        btn.addEventListener('mouseenter', () => {
+            const w = getOpeningHandWarning();
+            if (w) showToast(w, 'warn');
+        });
+    }
+}
+
+function openOpeningHand() {
+    const warning = getOpeningHandWarning();
+    if (warning) { showToast(warning, 'warn'); return; }
+    const modal = document.getElementById('openingHandModal');
+    if (!modal) return;
+    drawOpeningHand();
+    modal.classList.add('show');
+}
+
+function closeOpeningHand() {
+    const modal = document.getElementById('openingHandModal');
+    if (modal) modal.classList.remove('show');
+}
+
+// 統率者を除くメインデッキから、重複なしで7枚を無作為に選んで表示する
+function drawOpeningHand() {
+    const pool = (masterDeck || []).map(c => createSafeCardObject(c));
+    for (let i = pool.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+    openingHandCards = pool.slice(0, OPENING_HAND_SIZE);
+    renderOpeningHand();
+}
+
+function renderOpeningHand() {
+    const grid = document.getElementById('openingHandGrid');
+    const info = document.getElementById('openingHandInfo');
+    if (!grid) return;
+    grid.innerHTML = '';
+
+    const viewerItems = openingHandCards.filter(c => c.imageUrl).map(c => ({
+        name: c.name, imageUrl: c.imageUrl,
+        backName: c.backFace ? (c.backFace.name || '') : '', backImageUrl: c.backFace ? (c.backFace.imageUrl || '') : ''
+    }));
+
+    const caption = document.getElementById('openingHandCaption');
+    const hintText = 'カードにカーソルを乗せると手前に出ます。クリックで拡大';
+    const setCaption = (text) => {
+        if (!caption) return;
+        caption.innerText = text || hintText;
+        caption.classList.toggle('hint', !text);
+    };
+    setCaption('');
+
+    // 扇状に並べる: 中央を基準に左右へ傾け、端のカードほど少し下げる
+    const mid = (openingHandCards.length - 1) / 2;
+    let imageIndex = 0;
+    openingHandCards.forEach((c, i) => {
+        const offset = i - mid;
+        const cell = document.createElement('button');
+        cell.type = 'button';
+        cell.className = 'opening-hand-card';
+        cell.setAttribute('aria-label', c.name);
+        cell.style.setProperty('--oh-a', (offset * 5) + 'deg');
+        cell.style.setProperty('--oh-y', 'calc(var(--oh-w) * ' + (offset * offset * 0.014).toFixed(4) + ')');
+        cell.style.zIndex = String(i + 1);
+
+        const inner = document.createElement('span');
+        inner.className = 'oh-inner';
+        if (c.imageUrl) {
+            const img = document.createElement('img');
+            // 大きく表示するので高解像度版を使い、読み込めなければ通常版に戻す
+            const large = largeImageUrlOf(c.imageUrl);
+            if (large) img.onerror = () => { img.onerror = null; img.src = c.imageUrl; };
+            img.src = large || c.imageUrl;
+            img.alt = c.name;
+            img.draggable = false;
+            inner.appendChild(img);
+            // 同名カードが複数あっても、押したカードの位置から開く
+            const idx = imageIndex++;
+            cell.addEventListener('click', () => openCardViewer(viewerItems, idx));
+        } else {
+            const ph = document.createElement('span');
+            ph.className = 'oh-placeholder';
+            ph.innerText = '📷 画像未設定\n' + c.name;
+            inner.appendChild(ph);
+            cell.style.cursor = 'default';
+        }
+        cell.appendChild(inner);
+        cell.addEventListener('mouseenter', () => setCaption(c.name));
+        cell.addEventListener('focus', () => setCaption(c.name));
+        cell.addEventListener('mouseleave', () => setCaption(''));
+        cell.addEventListener('blur', () => setCaption(''));
+        grid.appendChild(cell);
+    });
+
+    if (info) {
+        const lands = openingHandCards.filter(c => classifyCardType(c.typeLine) === 'land').length;
+        info.innerText = '統率者を除く' + (masterDeck || []).length + '枚からランダムに' + openingHandCards.length + '枚 ／ 土地 ' + lands + '枚・土地以外 ' + (openingHandCards.length - lands) + '枚';
+    }
+}
+
 function updateViewerOpenButton() {
+    updateOpeningHandButton();
     const btn = document.getElementById('viewerOpenBtn');
     if (!btn) return;
     const count = collectBuilderViewerItems().length;
