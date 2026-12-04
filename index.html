@@ -502,7 +502,7 @@
         .commander-row { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; }
         .commander-row #commanderPreviewGrid { flex-shrink: 0; }
         .commander-row #commanderPreviewGrid .card-wrapper { border-color: rgba(226, 184, 77, 0.55); box-shadow: 0 0 0 1px rgba(226, 184, 77, 0.15); }
-        .analysis-col { display: flex; flex-direction: column; gap: 10px; flex: 1; min-width: 280px; }
+        .analysis-col { display: flex; flex-direction: column; gap: 10px; flex: 2 1 320px; min-width: 280px; }
         .analysis-panel {
             background: var(--surface);
             border: 1px solid var(--border);
@@ -513,7 +513,45 @@
             flex-direction: column;
             gap: 8px;
         }
-        .analysis-panel.curve { width: 210px; flex-shrink: 0; align-self: stretch; }
+        /* グラフ2つは横に並べ、左の各チェッカーと高さをそろえる。幅が足りないときは下の段に回る */
+        .curve-col { display: flex; gap: 10px; flex: 1 1 600px; max-width: 760px; min-width: 0; align-self: stretch; }
+        .analysis-panel.curve { box-sizing: border-box; min-width: 0; }
+        #manaCurvePanel { flex: 2 1 0; }
+        #manaSimPanel { flex: 3 1 0; }
+        #manaCurveNote { font-size: 11px; color: var(--text-dim); line-height: 1.6; font-variant-numeric: tabular-nums; }
+        #manaCurveNote b { color: #fff; }
+        @media (max-width: 700px) { .curve-col { flex-direction: column; } }
+        #manaSimChart svg { display: block; width: 100%; height: auto; }
+        #manaSimChart .ms-grid { stroke: var(--border); stroke-width: 1; }
+        #manaSimChart .ms-axis { fill: var(--muted); font-size: 9px; }
+        #manaSimChart .ms-ref { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; opacity: 0.7; }
+        #manaSimChart .ms-line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+        #manaSimChart .ms-dot { fill: #fff; stroke: var(--accent); stroke-width: 1.2; }
+        .info-btn {
+            width: 22px; height: 22px; border-radius: 50%; padding: 0; flex-shrink: 0; cursor: pointer;
+            border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--text-dim);
+            font-family: inherit; font-size: 12px; font-weight: 700; line-height: 1;
+            display: inline-flex; align-items: center; justify-content: center; transition: background 0.12s, color 0.12s;
+        }
+        .info-btn:hover { background: var(--accent); border-color: var(--accent); color: #fff; }
+        .sim-info { font-size: 12.5px; line-height: 1.65; color: var(--text); gap: 14px; }
+        .sim-info h4 { margin: 0 0 4px; font-size: 12.5px; color: #fff; }
+        .sim-info ul, .sim-info ol { margin: 0; padding-left: 20px; }
+        .sim-info li { margin: 2px 0; }
+        .sim-info .muted { color: var(--muted); font-size: 11.5px; }
+        .sim-info b { color: #fff; }
+        .mana-sim-empty { font-size: 11.5px; color: var(--muted); padding: 18px 4px; text-align: center; line-height: 1.5; }
+        #manaSimNote { font-size: 11px; color: var(--text-dim); line-height: 1.6; font-variant-numeric: tabular-nums; }
+        #manaSimNote b { color: #fff; }
+        .ms-table { width: 100%; border-collapse: collapse; margin-bottom: 6px; font-size: 11.5px; }
+        .ms-table th { text-align: left; font-weight: 400; color: var(--muted); padding: 3px 6px 3px 0; white-space: nowrap; }
+        .ms-table td { text-align: center; padding: 3px 4px; color: var(--text-dim); }
+        .ms-table tr:first-child th, .ms-table tr:first-child td { border-bottom: 1px solid var(--border); }
+        .ms-table tr:last-child td b { font-size: 13px; }
+        #manaSimNote .ms-legend { color: var(--muted); font-size: 10px; }
+        #manaSimNote .ms-legend i { display: inline-block; width: 16px; height: 0; margin: 0 4px 3px 8px; border-top: 2px solid var(--accent); }
+        #manaSimNote .ms-legend i:first-child { margin-left: 0; }
+        #manaSimNote .ms-legend i.dashed { border-top: 1px dashed var(--muted); }
         .analysis-title { font-weight: 700; color: #fff; display: flex; justify-content: space-between; font-size: 12px; }
         .analysis-title span:last-child:not(:first-child) { color: var(--muted); font-weight: 400; font-size: 11px; }
         .analysis-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); gap: 6px; }
@@ -527,15 +565,19 @@
         .archetype-item.clickable { cursor: pointer; transition: border-color 0.12s, background 0.12s; }
         .archetype-item.clickable:hover { border-color: var(--border-strong); }
         .archetype-item.active { border-color: var(--accent); background: var(--accent-soft); }
-        .archetype-note { font-size: 10px; color: var(--muted); margin-left: 3px; }
+        .archetype-note { font-size: 10px; color: var(--muted); margin-left: 3px; white-space: nowrap; }
+        .archetype-item-top > span:first-child { white-space: nowrap; }
         .archetype-item-top, .manabase-item-top { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
         .archetype-item-count { font-weight: 700; color: #fff; white-space: nowrap; }
         .archetype-progress { height: 5px; background: var(--surface-3); border-radius: 3px; overflow: hidden; margin-top: 6px; }
         .archetype-progress-fill { height: 100%; border-radius: 3px; transition: width 0.3s; }
 
-        #manaCurveBars { display: flex; align-items: flex-end; gap: 5px; flex: 1; min-height: 110px; }
-        .curve-bar-col { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; }
-        .curve-bar { width: 100% !important; max-width: 20px; background: linear-gradient(180deg, var(--accent-strong), var(--accent)) !important; border-radius: 3px 3px 0 0 !important; }
+        #manaCurveBars { display: flex; align-items: stretch; gap: 6px; flex: 1; min-height: 130px; }
+        .curve-bar-col { flex: 1; display: flex; flex-direction: column; align-items: center; min-width: 0; }
+        .curve-bar-area { flex: 1; width: 100%; display: flex; align-items: flex-end; justify-content: center; min-height: 0; }
+        .curve-bar { width: 100%; max-width: 34px; min-height: 3px; background: linear-gradient(180deg, var(--accent-strong), var(--accent)); border-radius: 4px 4px 0 0; }
+        .curve-count { font-size: 11px; color: var(--text-dim); margin-bottom: 3px; height: 14px; font-variant-numeric: tabular-nums; }
+        .curve-label { font-size: 10.5px; color: var(--muted); margin-top: 4px; }
 
         .empty-state {
             margin: auto;
@@ -1570,6 +1612,19 @@
                 </div>
             </div>
             <div class="modal-body" id="handSimBody"></div>
+        </div>
+    </div>
+
+    <!-- 「ターン別の出せるマナ」の前提条件・補足 -->
+    <div class="modal-overlay" id="manaSimInfoModal">
+        <div class="modal-card md" style="width:min(620px, 94vw); max-height:88vh;">
+            <div class="modal-head">
+                <b>⚡ ターン別の出せるマナ ― 前提と補足</b>
+                <div class="head-actions">
+                    <button class="secondary-btn" onclick="closeManaSimInfo()">閉じる</button>
+                </div>
+            </div>
+            <div class="modal-body sim-info" id="manaSimInfoBody"></div>
         </div>
     </div>
 
