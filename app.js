@@ -154,6 +154,8 @@ function createSafeCardObject(rawCard, defaultName = "不明なカード") {
         counters: typeof rawCard.counters === 'number' ? Math.max(0, rawCard.counters) : 0,
         attachedToUid: rawCard.attachedToUid ? String(rawCard.attachedToUid) : null,
         tapped: !!rawCard.tapped,
+        // Scryfall の「出せるマナの色」。null は未取得
+        producedMana: Array.isArray(rawCard.producedMana) ? [...rawCard.producedMana] : null,
         roles: null,
         manaSources: []
     };
@@ -170,12 +172,34 @@ function createSafeCardObject(rawCard, defaultName = "不明なカード") {
 
     if (Array.isArray(rawCard.manaSources)) {
         card.manaSources = [...rawCard.manaSources];
+    } else if (card.producedMana) {
+        card.manaSources = manaSourcesFromProduced(card.producedMana);
     } else if (!card.isLand && !card.isToken) {
         card.manaSources = inferDefaultManaSources(card);
     } else {
         card.manaSources = [];
     }
     return card;
+}
+
+// Scryfall の produced_mana（例: ["W","U"]）をマナソースのタグに変換する
+function manaSourcesFromProduced(produced) {
+    const map = { W: 'source_w', U: 'source_u', B: 'source_b', R: 'source_r', G: 'source_g' };
+    const sources = [];
+    (produced || []).forEach(sym => {
+        const key = map[String(sym).toUpperCase()];
+        if (key && !sources.includes(key)) sources.push(key);
+    });
+    return sources;
+}
+
+// マナソースのタグが自動推定のまま（手で変更されていない）かどうか
+function hasDefaultManaSources(c) {
+    if (!c || typeof c !== 'object') return true;
+    const current = Array.isArray(c.manaSources) ? c.manaSources : [];
+    const sameSet = (a, b) => a.length === b.length && a.every(x => b.includes(x));
+    if (Array.isArray(c.producedMana) && sameSet(current, manaSourcesFromProduced(c.producedMana))) return true;
+    return sameSet(current, c.isLand ? [] : inferDefaultManaSources(c));
 }
 
 function getDisplayCardFace(safeCard) {
@@ -212,8 +236,7 @@ window.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    const imageModal = document.getElementById('imageModal');
-    if (imageModal) imageModal.addEventListener('click', closeModal);
+    initCardViewer();
 
     const swapModal = document.getElementById('swapModal');
     if (swapModal) {
@@ -255,6 +278,7 @@ window.addEventListener('DOMContentLoaded', () => {
             closeTopmostModal();
             return;
         }
+        if (handleViewerKey(e)) return;
         handlePlayShortcut(e);
     });
 
@@ -498,7 +522,8 @@ function saveDecksToStorage() {
                 typeLine: hasData ? c.typeLine : prev.typeLine,
                 manaCost: hasData ? c.manaCost : prev.manaCost,
                 cmc: hasData ? c.cmc : prev.cmc,
-                isLand: hasData ? c.isLand : prev.isLand
+                isLand: hasData ? c.isLand : prev.isLand,
+                producedMana: Array.isArray(c.producedMana) ? [...c.producedMana] : prev.producedMana
             };
         };
 
@@ -785,7 +810,8 @@ function addCardToTextArea(cardName, targetType, cardDataObj = null) {
             oracleText: oracleText,
             manaCost: manaCost,
             cmc: cmc,
-            isLand: isLand
+            isLand: isLand,
+            producedMana: Array.isArray(cardDataObj.produced_mana) ? cardDataObj.produced_mana : []
         };
 
         cache[cardName] = createSafeCardObject(cardObj, cardName);
@@ -1063,17 +1089,156 @@ function switchTab(tabName) {
     }
 }
 
+// 拡大ビューアの状態。items は { name, imageUrl, backName, backImageUrl } の配列
+let viewerItems = [];
+let viewerIndex = 0;
+let viewerShowBack = false;
+
 function openModal(imageUrl, cardName) {
+    openCardViewer([{ name: cardName, imageUrl: imageUrl }], 0);
+}
+
+// カードを1枚ずつ拡大表示する。← → キー・スワイプ・左右のボタンで前後に移動できる
+function openCardViewer(items, startIndex) {
+    viewerItems = (items || []).filter(it => it && it.imageUrl);
+    if (viewerItems.length === 0) return;
+    viewerIndex = Math.min(Math.max(startIndex || 0, 0), viewerItems.length - 1);
+    viewerShowBack = false;
+    const imageModal = document.getElementById('imageModal');
+    if (imageModal) {
+        imageModal.classList.toggle('single', viewerItems.length === 1);
+        imageModal.classList.add('show');
+    }
+    renderCardViewer();
+}
+
+// Scryfall の画像 URL なら高解像度版の URL を返す（それ以外は空文字）
+function largeImageUrlOf(url) {
+    return /^https:\/\/cards\.scryfall\.io\/normal\//.test(url || '') ? url.replace('/normal/', '/large/') : '';
+}
+
+function renderCardViewer() {
+    const item = viewerItems[viewerIndex];
     const modalImg = document.getElementById('modalImg');
     const modalCaption = document.getElementById('modalCaption');
-    const imageModal = document.getElementById('imageModal');
-    if (modalImg) modalImg.src = imageUrl;
-    if (modalCaption) modalCaption.innerText = cardName + " ― クリックまたは Esc で閉じる";
-    if (imageModal) imageModal.classList.add('show');
+    const flipBtn = document.getElementById('viewerFlipBtn');
+    if (!item || !modalImg) return;
+
+    const showBack = viewerShowBack && !!item.backImageUrl;
+    const url = showBack ? item.backImageUrl : item.imageUrl;
+    const name = showBack ? (item.backName || item.name) : item.name;
+    modalImg.src = url;
+    modalImg.alt = name;
+    modalImg.dataset.shown = url;
+
+    // まず一覧と同じ画像をすぐ出し、高解像度版が読み込めたら差し替える
+    const large = largeImageUrlOf(url);
+    if (large) {
+        const loader = new Image();
+        loader.onload = () => { if (modalImg.dataset.shown === url && isModalOpen('imageModal')) modalImg.src = large; };
+        loader.src = large;
+    }
+
+    const many = viewerItems.length > 1;
+    if (modalCaption) {
+        modalCaption.innerText = name + (many ? '　' + (viewerIndex + 1) + ' / ' + viewerItems.length : '') +
+            (many ? ' ― ← → キーまたはスワイプで移動、Esc で閉じる' : ' ― クリックまたは Esc で閉じる');
+    }
+    if (flipBtn) {
+        flipBtn.style.display = item.backImageUrl ? '' : 'none';
+        flipBtn.innerText = showBack ? '🔄 表面へ' : '🔄 裏面を見る';
+    }
+
+    // 前後のカードを先読みしておく
+    if (many) {
+        [-1, 1].forEach(d => {
+            const n = viewerItems[(viewerIndex + d + viewerItems.length) % viewerItems.length];
+            if (n && n.imageUrl) { const pre = new Image(); pre.src = n.imageUrl; }
+        });
+    }
 }
+
+function stepCardViewer(delta) {
+    if (viewerItems.length < 2) return;
+    viewerIndex = (viewerIndex + delta + viewerItems.length) % viewerItems.length;
+    viewerShowBack = false;
+    renderCardViewer();
+}
+
+function flipCardViewer() {
+    const item = viewerItems[viewerIndex];
+    if (!item || !item.backImageUrl) return;
+    viewerShowBack = !viewerShowBack;
+    renderCardViewer();
+}
+
+// 拡大ビューアを開いている間のキー操作。処理したら true を返す
+function handleViewerKey(e) {
+    if (!isModalOpen('imageModal') || isModalOpen('dialogModal')) return false;
+    if (e.metaKey || e.ctrlKey || e.altKey) return false;
+    if (e.key === 'ArrowLeft') stepCardViewer(-1);
+    else if (e.key === 'ArrowRight' || e.key === ' ') stepCardViewer(1);
+    else if (e.key === 'Home') stepCardViewer(-viewerIndex);
+    else if (e.key === 'End') stepCardViewer(viewerItems.length - 1 - viewerIndex);
+    else if (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key.toLowerCase() === 'f') flipCardViewer();
+    else return false;
+    e.preventDefault();
+    return true;
+}
+
+// 拡大ビューアのボタン・背景クリック・スワイプ操作を登録する
+function initCardViewer() {
+    const modal = document.getElementById('imageModal');
+    if (!modal) return;
+    const on = (id, fn) => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('click', (e) => { e.stopPropagation(); fn(); });
+    };
+    on('viewerPrevBtn', () => stepCardViewer(-1));
+    on('viewerNextBtn', () => stepCardViewer(1));
+    on('viewerFlipBtn', flipCardViewer);
+    on('viewerCloseBtn', closeModal);
+
+    let suppressClick = false;
+    modal.addEventListener('click', (e) => {
+        if (suppressClick) { suppressClick = false; return; }
+        // 複数枚のときは画像の左右半分で前後に移動、背景で閉じる。1枚だけのときはどこでも閉じる
+        if (viewerItems.length > 1 && e.target && e.target.id === 'modalImg') {
+            const r = e.target.getBoundingClientRect();
+            stepCardViewer(e.clientX < r.left + r.width / 2 ? -1 : 1);
+            return;
+        }
+        closeModal();
+    });
+
+    let startX = 0, startY = 0, tracking = false;
+    modal.addEventListener('touchstart', (e) => {
+        tracking = e.touches.length === 1;
+        if (tracking) { startX = e.touches[0].clientX; startY = e.touches[0].clientY; }
+    }, { passive: true });
+    modal.addEventListener('touchend', (e) => {
+        if (!tracking) return;
+        tracking = false;
+        const t = e.changedTouches[0];
+        const dx = t.clientX - startX, dy = t.clientY - startY;
+        if (Math.abs(dx) < 40 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+        // 左へスワイプで次、右へスワイプで前。直後に来るクリックは無視する
+        stepCardViewer(dx < 0 ? 1 : -1);
+        suppressClick = true;
+        setTimeout(() => { suppressClick = false; }, 400);
+    }, { passive: true });
+}
+
 function closeModal() {
     const imageModal = document.getElementById('imageModal');
     if (imageModal) imageModal.classList.remove('show');
+}
+
+// デッキ構築画面に今表示されているカードを、表示順のままビューア用の一覧にする
+function collectBuilderViewerItems() {
+    return [...document.querySelectorAll('#previewScrollArea .card-wrapper')]
+        .filter(el => el.dataset.viewerImg)
+        .map(el => ({ el: el, name: el.dataset.viewerName, imageUrl: el.dataset.viewerImg, backName: el.dataset.viewerBackName || '', backImageUrl: el.dataset.viewerBackImg || '' }));
 }
 
 function openSearchModal() {
@@ -1510,6 +1675,51 @@ function inferDefaultRoles(card) {
     const t = (card.typeLine || '').toLowerCase();
     const n = (card.name || '').toLowerCase();
     const text = (card.oracleText || '').toLowerCase();
+    const isLandCard = t.includes('land');
+    let roles = [];
+
+    if (isLandCard) roles.push('land');
+
+    // 全体除去: 「すべて破壊/追放」「各クリーチャーにダメージ」「全体マイナス修整」「すべて手札に戻す」
+    const isBoardWipe = /(destroy|exile) (all|each) /.test(text) ||
+        /damage to each (other )?creature/.test(text) ||
+        /(all|each) (other )?creatures? gets? [-−]/.test(text) ||
+        /return all (creatures|nonland permanents|permanents|artifacts)/.test(text) ||
+        n.includes('サイクロンの裂け目');
+    // 単体除去: 対象を破壊/追放（墓地のカードを追放するものは除く）、マイナス修整、格闘
+    const isSingleRemoval = /(destroy|exile) (up to \w+ )?(another |other )?target (?!card)/.test(text) ||
+        /target creature gets [-−]/.test(text) ||
+        text.includes('fight ') || n.includes('剣を鍬に') || n.includes('致命的な一押し') || n.includes('摩耗');
+    if (isBoardWipe) roles.push('removal_board');
+    else if (isSingleRemoval) roles.push('removal_single');
+
+    // マナ加速: 土地以外でマナを出せるカード、または土地をサーチ・戦場に出すカード
+    const produced = Array.isArray(card.producedMana) ? card.producedMana : null;
+    const isRampByName = ['太陽の指輪', '魔力の櫃', '秘儀の印鑑', '極楽鳥', '暗黒の儀式', '水蓮の花びら'].some(x => n.includes(x));
+    const fetchesLand = /search your library for .{0,80}\bland/.test(text) || /put .{0,60}\bland cards? .{0,60}onto the battlefield/.test(text);
+    const producesMana = produced
+        ? produced.length > 0
+        : ((text.includes('add {') && text.includes('mana')) || (t.includes('creature') && text.includes('add {')));
+    if (!isLandCard && (isRampByName || fetchesLand || producesMana)) roles.push('ramp');
+
+    if (text.includes('draw ') || text.includes('card into your hand') || n.includes('宝船の巡航') || n.includes('思案') || n.includes('渦まく知識')) {
+        roles.push('draw');
+    }
+
+    if (text.includes('win the game') || text.includes('extra turn') || n.includes('むかつき') || n.includes('タッサの神託者')) {
+        roles.push('wincon');
+    }
+
+    if (roles.length === 0) roles.push('synergy');
+    return roles;
+}
+
+// 旧ルールでの推定。自動推定のままのタグを新ルールへ移行する判定にだけ使う
+function inferDefaultRolesLegacy(card) {
+    if (!card) return ['synergy'];
+    const t = (card.typeLine || '').toLowerCase();
+    const n = (card.name || '').toLowerCase();
+    const text = (card.oracleText || '').toLowerCase();
     let roles = [];
 
     if (t.includes('land')) roles.push('land');
@@ -1657,6 +1867,10 @@ function loadDeckData(opts) {
         for (let i = 0; i < count; i++) { expandedCandidate.push(cardName); }
     }
 
+    const ROLE_RULE_VERSION = 2;
+    const deckEntry = decksData[currentDeckId];
+    const migrateRoles = !!deckEntry && (deckEntry.rolesRuleVersion || 1) < ROLE_RULE_VERSION;
+
     const applyCustomToCard = (cardObj, nameKey) => {
         const custom = savedCustomData[nameKey] || savedCustomData[sanitizeSearchKeyword(nameKey)];
         if (custom) {
@@ -1670,6 +1884,17 @@ function loadDeckData(opts) {
                 cardObj.manaCost = custom.manaCost || '';
                 cardObj.cmc = typeof custom.cmc === 'number' ? custom.cmc : 0;
                 cardObj.isLand = !!custom.isLand;
+            }
+            if (!Array.isArray(cardObj.producedMana) && Array.isArray(custom.producedMana)) {
+                cardObj.producedMana = [...custom.producedMana];
+            }
+        }
+        // 枠タグが旧ルールの自動推定のままなら、現在のルールで推定し直す（手で変更したタグは残す）。
+        // デッキごとに一度だけ行う。毎回行うと、手で旧ルールと同じ内容に戻したタグまで書き換えてしまう
+        if (migrateRoles && hasCardData(cardObj) && cardObj.oracleText && Array.isArray(cardObj.roles)) {
+            const legacyRoles = inferDefaultRolesLegacy(cardObj);
+            if (cardObj.roles.length === legacyRoles.length && cardObj.roles.every(r => legacyRoles.includes(r))) {
+                cardObj.roles = inferDefaultRoles(cardObj);
             }
         }
     };
@@ -1699,6 +1924,10 @@ function loadDeckData(opts) {
         currentTagFilter = 'all';
         renderBuilderPreview();
         library = []; hand = []; battlefield = []; graveyard = []; topPeekCards = [];
+        if (migrateRoles) {
+            deckEntry.rolesRuleVersion = ROLE_RULE_VERSION;
+            saveDecksToStorage();
+        }
         if (!silent) showToast('デッキの読み込みが完了しました！');
         // 画像が未設定のカードは自動で取得する（日本語版優先）
         fetchMissingCardData({ auto: true });
@@ -1721,7 +1950,8 @@ function filterByTag(tagKey) {
 }
 
 function classifyCardType(typeLine) {
-    const t = (typeLine || '').toLowerCase();
+    // 両面カードは第1面のタイプで分類する
+    const t = String(typeLine || '').split(' // ')[0].toLowerCase();
     if (t.includes('land')) return 'land';
     if (t.includes('creature')) return 'creature';
     if (t.includes('instant')) return 'instant';
@@ -1917,8 +2147,7 @@ function renderBuilderPreview() {
     let cmcCounts = { 0:0, 1:0, 2:0, 3:0, 4:0, 5:0, '6+':0 };
     masterDeck.forEach(card => {
         let safeC = createSafeCardObject(card);
-        const t = (safeC.typeLine || '').toLowerCase();
-        if (t.includes('land')) return;
+        if (classifyCardType(safeC.typeLine) === 'land') return;
         let cmc = Math.floor(safeC.cmc || 0);
         if (cmc >= 6) cmcCounts['6+']++;
         else if (cmcCounts[cmc] !== undefined) cmcCounts[cmc]++;
@@ -1942,9 +2171,10 @@ function renderBuilderPreview() {
         if (passType && passTag) showCommander = safeCmd;
     }
 
-    if (showCommander) {
+    // 分析パネルは絞り込み中も常に表示する（統率者カードだけ絞り込みに従う）
+    if (masterCommander && typeof masterCommander === 'object') {
         const cmdSection = document.createElement('div');
-        cmdSection.innerHTML = '<div class="preview-section-title"><span>👑 統率者</span></div>' +
+        cmdSection.innerHTML = '<div class="preview-section-title"><span>' + (showCommander ? '👑 統率者' : '📊 デッキ分析') + '</span></div>' +
             '<div class="commander-row">' +
             '<div id="commanderPreviewGrid"></div>' +
             '<div class="analysis-col">' +
@@ -1966,7 +2196,9 @@ function renderBuilderPreview() {
             '</div>' +
             '</div>';
         scrollArea.appendChild(cmdSection);
-        cmdSection.querySelector('#commanderPreviewGrid').appendChild(createCardWrapperElement(showCommander));
+        const cmdGrid = cmdSection.querySelector('#commanderPreviewGrid');
+        if (showCommander) cmdGrid.appendChild(createCardWrapperElement(showCommander));
+        else cmdGrid.style.display = 'none';
         
         renderArchetypeChecker();
         renderManabaseChecker(masterDeck);
@@ -2015,6 +2247,8 @@ function renderBuilderPreview() {
         });
     }
     scrollArea.scrollTop = prevScrollTop;
+    // カードを並べ終えてから枚数を数える
+    updateViewerOpenButton();
 }
 
 function renderManabaseChecker(allCards) {
@@ -2153,7 +2387,19 @@ function createCardWrapperElement(card, isCandidate = false) {
     
     const imgEl = wrapper.querySelector('img');
     if (imgEl && safeCard.imageUrl) {
-        imgEl.addEventListener('click', () => openModal(safeCard.imageUrl, safeCard.name));
+        wrapper.dataset.viewerImg = safeCard.imageUrl;
+        wrapper.dataset.viewerName = safeCard.name;
+        if (safeCard.backFace && safeCard.backFace.imageUrl) {
+            wrapper.dataset.viewerBackImg = safeCard.backFace.imageUrl;
+            wrapper.dataset.viewerBackName = safeCard.backFace.name || '';
+        }
+        // 表示中のカード全体を一覧にして、このカードから拡大表示を始める
+        imgEl.addEventListener('click', () => {
+            const items = collectBuilderViewerItems();
+            const idx = items.findIndex(it => it.el === wrapper);
+            if (idx >= 0) openCardViewer(items, idx);
+            else openModal(safeCard.imageUrl, safeCard.name);
+        });
     }
     
     const placeholderEl = wrapper.querySelector('.card-placeholder');
@@ -2291,6 +2537,7 @@ function applyImageUrlToCardObj(cardObj, targetName, normalizedTargetName, image
     const cNorm = sanitizeSearchKeyword(cName);
     if (cName === targetName || (normalizedTargetName && cNorm === normalizedTargetName)) {
         const wasPlaceholder = looksLikePlaceholderCard(cardObj);
+        const sourcesWereDefault = hasDefaultManaSources(cardObj);
         cardObj.imageUrl = imageUrl;
         cardObj.backFace = backFace ? { ...backFace } : null;
         if (cardData) {
@@ -2305,10 +2552,14 @@ function applyImageUrlToCardObj(cardObj, targetName, normalizedTargetName, image
                 const basicLands = ['平地', '島', '沼', '山', '森', 'Plains', 'Island', 'Swamp', 'Mountain', 'Forest'];
                 const isLand = basicLands.includes(cName) || String(cardObj.typeLine || '').toLowerCase().includes('land');
                 if (!keepZone) cardObj.isLand = isLand;
-                const fresh = createSafeCardObject({ name: cName, typeLine: cardObj.typeLine, oracleText: cardObj.oracleText, manaCost: cardObj.manaCost, cmc: cardObj.cmc, isLand: isLand }, cName);
+                const fresh = createSafeCardObject({ name: cName, typeLine: cardObj.typeLine, oracleText: cardObj.oracleText, manaCost: cardObj.manaCost, cmc: cardObj.cmc, isLand: isLand, producedMana: Array.isArray(cardData.produced_mana) ? cardData.produced_mana : [] }, cName);
                 cardObj.roles = fresh.roles;
                 cardObj.manaSources = fresh.manaSources;
             }
+
+            // 出せるマナの色からマナソースを付ける（土地も対象。手で変更したタグは残す）
+            cardObj.producedMana = Array.isArray(cardData.produced_mana) ? [...cardData.produced_mana] : [];
+            if (sourcesWereDefault) cardObj.manaSources = manaSourcesFromProduced(cardObj.producedMana);
         }
         return true;
     }
@@ -2327,6 +2578,7 @@ function applyScryfallDataToCard(originalName, cardData, imageUrl) {
     let cache = getCardCache();
     let existingCached = cache[targetName] || cache[normalizedTarget] || null;
     const reinferTags = !existingCached || looksLikePlaceholderCard(existingCached);
+    const reinferSources = reinferTags || hasDefaultManaSources(existingCached);
 
     let typeLine = (cardData && cardData.type_line) || (existingCached && existingCached.typeLine) || '';
     let oracleText = (cardData && (cardData.oracle_text || (cardData.card_faces ? cardData.card_faces.map(f => f.oracle_text).join(' ') : ''))) || (existingCached && existingCached.oracleText) || '';
@@ -2346,7 +2598,8 @@ function applyScryfallDataToCard(originalName, cardData, imageUrl) {
         cmc: cmc,
         isLand: isLand,
         roles: !reinferTags && Array.isArray(existingCached.roles) ? existingCached.roles : undefined,
-        manaSources: !reinferTags && Array.isArray(existingCached.manaSources) ? existingCached.manaSources : undefined
+        manaSources: !reinferSources && Array.isArray(existingCached.manaSources) ? existingCached.manaSources : undefined,
+        producedMana: cardData && Array.isArray(cardData.produced_mana) ? cardData.produced_mana : []
     };
 
     const safeUpdatedCard = createSafeCardObject(baseCard, targetName);
@@ -2389,7 +2642,8 @@ function applyScryfallDataToCard(originalName, cardData, imageUrl) {
             customMap[k] = {
                 ...prev,
                 roles: (!reinferTags && prev.roles) || [...(safeUpdatedCard.roles || [])],
-                manaSources: (!reinferTags && prev.manaSources) || [...(safeUpdatedCard.manaSources || [])],
+                manaSources: (!reinferSources && prev.manaSources) || [...(safeUpdatedCard.manaSources || [])],
+                producedMana: [...(safeUpdatedCard.producedMana || [])],
                 imageUrl: imageUrl,
                 backFace: backFace ? { ...backFace } : null
             };
@@ -2419,12 +2673,28 @@ function getMissingImageCardNames() {
     const names = [];
     [masterCommander, ...(masterDeck || []), ...(candidateDeck || [])].forEach(c => {
         if (!c || typeof c !== 'object' || !c.name || c.isToken || names.includes(c.name)) return;
-        if (!c.imageUrl || !hasCardData(c)) names.push(c.name);
+        if (!c.imageUrl || !hasCardData(c) || !Array.isArray(c.producedMana)) names.push(c.name);
     });
     return names;
 }
 
+// 「1枚ずつ見る」ボタン。表示中のカードを先頭から拡大表示する
+function openBuilderViewer() {
+    const items = collectBuilderViewerItems();
+    if (items.length === 0) { showToast('拡大表示できる画像がありません', 'warn'); return; }
+    openCardViewer(items, 0);
+}
+
+function updateViewerOpenButton() {
+    const btn = document.getElementById('viewerOpenBtn');
+    if (!btn) return;
+    const count = collectBuilderViewerItems().length;
+    btn.style.display = count > 0 ? '' : 'none';
+    btn.innerText = '🔍 1枚ずつ見る (' + count + '枚)';
+}
+
 function updateBulkFetchButton() {
+    updateViewerOpenButton();
     const btn = document.getElementById('bulkFetchBtn');
     if (!btn || bulkFetchRunning) return;
     const count = getMissingImageCardNames().length;
@@ -2694,6 +2964,8 @@ function renderArchetypeChecker() {
     grid.innerHTML = '';
 
     let counts = { land: 0, ramp: 0, draw: 0, removal_single: 0, removal_board: 0, wincon: 0, synergy: 0 };
+    // 土地枠のうち、第1面が呪文の両面カードの枚数
+    let spellLandCount = 0;
     
     if (masterCommander) {
         let cmd = createSafeCardObject(masterCommander);
@@ -2704,21 +2976,27 @@ function renderArchetypeChecker() {
         let safeC = createSafeCardObject(c);
         let cRoles = Array.isArray(safeC.roles) ? safeC.roles : [];
         cRoles.forEach(r => { if (counts[r] !== undefined) counts[r]++; });
+        if (cRoles.includes('land') && classifyCardType(safeC.typeLine) !== 'land') spellLandCount++;
     });
 
     let totalCards = (masterCommander ? 1 : 0) + (masterDeck || []).length;
     const infoEl = document.getElementById('archetypeTotalInfo');
-    if (infoEl) infoEl.innerText = '総枚数: ' + totalCards + '枚';
+    if (infoEl) infoEl.innerText = '自動推定 ― 🏷️タグで修正できます ／ 総枚数: ' + totalCards + '枚';
 
     for (let key in archetypeConfig) {
         let conf = archetypeConfig[key];
         let cnt = counts[key] || 0;
         let percent = Math.min(Math.round((cnt / conf.max) * 100), 100);
 
+        let statusText = cnt < conf.min ? '不足' : (cnt > conf.max ? '多め' : '適正');
+        let extraNote = (key === 'land' && spellLandCount > 0) ? ' <span class="archetype-note">うち両面 ' + spellLandCount + '</span>' : '';
+
         let item = document.createElement('div');
-        item.className = 'archetype-item';
+        item.className = 'archetype-item clickable' + (currentTagFilter === key ? ' active' : '');
+        item.title = conf.label + ': ' + cnt + '枚（推奨 ' + conf.min + '〜' + conf.max + '枚・' + statusText + '）。クリックでこの枠のカードだけ表示';
+        item.addEventListener('click', () => filterByTag(key));
         item.innerHTML = '<div class="archetype-item-top">' +
-            '<span>' + roleMeta[key].icon + ' ' + conf.label + '</span>' +
+            '<span>' + roleMeta[key].icon + ' ' + conf.label + extraNote + '</span>' +
             '<span class="archetype-item-count">' + cnt + ' <span style="font-size:9px; color:#888;">(推奨：' + conf.min + '-' + conf.max + '枚)</span></span>' +
             '</div>' +
             '<div class="archetype-progress">' +

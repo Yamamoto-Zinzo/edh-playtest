@@ -433,6 +433,10 @@
             border-radius: var(--radius-sm);
             padding: 6px 8px;
         }
+        .archetype-item.clickable { cursor: pointer; transition: border-color 0.12s, background 0.12s; }
+        .archetype-item.clickable:hover { border-color: var(--border-strong); }
+        .archetype-item.active { border-color: var(--accent); background: var(--accent-soft); }
+        .archetype-note { font-size: 10px; color: var(--muted); margin-left: 3px; }
         .archetype-item-top, .manabase-item-top { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
         .archetype-item-count { font-weight: 700; color: #fff; white-space: nowrap; }
         .archetype-progress { height: 5px; background: var(--surface-3); border-radius: 3px; overflow: hidden; margin-top: 6px; }
@@ -982,7 +986,23 @@
         .image-assign-search input { flex: 1; }
 
         #modalImg { max-height: 82vh; max-width: 92vw; border-radius: 16px; box-shadow: 0 10px 50px rgba(0, 0, 0, 0.85); animation: popIn 0.16s ease-out; }
-        #modalCaption { margin-top: 14px; color: #fff; font-size: 13px; font-weight: 600; text-shadow: 0 1px 4px #000; }
+        #imageModal { touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+        #imageModal:not(.single) { cursor: default; }
+        #imageModal:not(.single) #modalImg { cursor: pointer; max-height: 78vh; max-width: min(92vw, calc(100vw - 150px)); }
+        #imageModal.single .viewer-nav { display: none; }
+        .viewer-btn { position: absolute; border: 1px solid var(--border-strong); background: rgba(20, 24, 33, 0.85); color: #fff; border-radius: 50%; cursor: pointer; display: flex; align-items: center; justify-content: center; line-height: 1; padding: 0; transition: background 0.12s; }
+        .viewer-btn:hover { background: var(--accent); }
+        .viewer-close { top: 14px; right: 14px; width: 38px; height: 38px; font-size: 16px; }
+        .viewer-nav { top: 50%; transform: translateY(-50%); width: 52px; height: 52px; font-size: 34px; padding-bottom: 5px; }
+        .viewer-nav.prev { left: 14px; }
+        .viewer-nav.next { right: 14px; }
+        @media (max-width: 700px) {
+            #imageModal:not(.single) #modalImg { max-width: 94vw; }
+            .viewer-nav { width: 40px; height: 40px; font-size: 26px; background: rgba(20, 24, 33, 0.6); }
+            .viewer-nav.prev { left: 4px; }
+            .viewer-nav.next { right: 4px; }
+        }
+        #modalCaption { text-align: center; margin-top: 14px; color: #fff; font-size: 13px; font-weight: 600; text-shadow: 0 1px 4px #000; }
 
         #dialogMessage { color: var(--text-dim); font-size: 13px; white-space: pre-line; line-height: 1.6; }
         #dialogMessage:empty { display: none; }
@@ -1107,6 +1127,7 @@
                         <div class="stat-badge" id="badge-enchantment" onclick="filterCardType('enchantment')">エンチャント <span id="statEnchantment">0</span></div>
                         <div class="stat-badge" id="badge-planeswalker" onclick="filterCardType('planeswalker')">PW <span id="statPlaneswalker">0</span></div>
                     </div>
+                    <button class="secondary-btn" id="viewerOpenBtn" style="display:none;" onclick="openBuilderViewer()" title="表示中のカードを拡大して1枚ずつ見ます（← → キーやスワイプで移動）">🔍 1枚ずつ見る</button>
                     <button class="secondary-btn accent" id="bulkFetchBtn" style="display:none;" onclick="fetchMissingCardData()" title="画像やカード情報（タイプ・マナコスト）が未取得のカードを Scryfall から名前の完全一致で検索して、まとめて設定します。設定済みの画像は変更しません"></button>
                 </div>
 
@@ -1415,8 +1436,12 @@
 
     <!-- 拡大画像モーダル -->
     <div class="modal-overlay" id="imageModal">
-        <img id="modalImg" src="" alt="Card Image">
+        <button type="button" class="viewer-btn viewer-close" id="viewerCloseBtn" title="閉じる (Esc)" aria-label="閉じる">✕</button>
+        <button type="button" class="viewer-btn viewer-nav prev" id="viewerPrevBtn" title="前のカード (←)" aria-label="前のカード">‹</button>
+        <img id="modalImg" src="" alt="Card Image" draggable="false">
+        <button type="button" class="viewer-btn viewer-nav next" id="viewerNextBtn" title="次のカード (→)" aria-label="次のカード">›</button>
         <div id="modalCaption"></div>
+        <button type="button" class="secondary-btn" id="viewerFlipBtn" style="display:none; margin-top:10px;" title="裏面と表面を切り替える (F)">🔄 裏面を見る</button>
     </div>
 
     <!-- 確認・入力ダイアログ（alert / confirm / prompt の代替） -->
