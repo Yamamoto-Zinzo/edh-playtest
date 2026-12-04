@@ -201,6 +201,22 @@
             transform: rotate(calc(var(--oh-a, 0deg) * -1)) translateY(calc(var(--oh-w) * -0.16)) scale(1.14);
         }
         .opening-hand-card:hover img, .opening-hand-card:focus-visible img { box-shadow: 0 14px 40px rgba(0, 0, 0, 0.8), 0 0 0 2px var(--accent); }
+        .oh-stage { position: relative; }
+        #openingHandRedrawBtn {
+            position: absolute; top: 14px; right: 18px; z-index: 30;
+            width: 128px; height: 128px; border-radius: 50%; padding: 0; cursor: pointer;
+            display: flex; align-items: center; justify-content: center;
+            background: var(--accent); border: 2px solid rgba(255, 255, 255, 0.35); color: #fff;
+            font-size: 36px; line-height: 1; font-family: inherit;
+            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55); transition: background 0.12s, transform 0.08s;
+        }
+        #openingHandRedrawBtn:hover { background: var(--accent-strong); transform: scale(1.06); }
+        #openingHandRedrawBtn:active { transform: scale(0.96); }
+        #openingHandRedrawBtn span { display: block; width: 58%; height: 58%; }
+        #openingHandRedrawBtn svg { display: block; width: 100%; height: 100%; }
+        #openingHandRedrawBtn.spin span { animation: ohSpin 0.4s ease-out; }
+        @keyframes ohSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+        @media (max-width: 700px) { #openingHandRedrawBtn { width: 64px; height: 64px; top: 8px; right: 8px; } }
         #openingHandCaption { text-align: center; padding: 0 16px 14px; min-height: 20px; font-size: 14px; font-weight: 600; color: #fff; }
         #openingHandCaption.hint { color: var(--muted); font-weight: 400; font-size: 12px; }
         @media (max-width: 700px) { #openingHandModal { --oh-w: min(29vw, 32vh); --oh-overlap: 0.64; } }
@@ -1529,12 +1545,14 @@
                     <div id="openingHandInfo" class="sub"></div>
                 </div>
                 <div class="head-actions">
-                    <button class="secondary-btn accent" onclick="drawOpeningHand()" title="デッキから7枚をランダムに引き直します (R)">🔀 引き直す</button>
                     <button class="secondary-btn gold" onclick="openHandSimulation()" title="初手7枚を100万回引いて、カード種別ごとの割合を集計します">📊 100万回検証</button>
-                    <button class="secondary-btn" onclick="closeOpeningHand()">閉じる</button>
+                    <button class="secondary-btn" id="openingHandCloseBtn" onclick="closeOpeningHand()">閉じる</button>
                 </div>
             </div>
-            <div id="openingHandGrid"></div>
+            <div class="oh-stage">
+                <button type="button" id="openingHandRedrawBtn" onclick="redrawOpeningHand()" title="7枚を引き直す (R)" aria-label="7枚を引き直す"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.3-4.5L4 8"/><path d="M4 3v5h5"/><path d="M4 13a8 8 0 0 0 14.3 4.5L20 16"/><path d="M20 21v-5h-5"/></svg></span></button>
+                <div id="openingHandGrid"></div>
+            </div>
             <div id="openingHandCaption" class="hint"></div>
         </div>
     </div>

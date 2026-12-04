@@ -238,6 +238,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
     initCardSearchMode();
     initCardViewer();
+    window.addEventListener('resize', positionOpeningHandRedrawButton);
     const handSimModal = document.getElementById('handSimModal');
     if (handSimModal) {
         handSimModal.addEventListener('click', (e) => {
@@ -295,7 +296,7 @@ window.addEventListener('DOMContentLoaded', () => {
         // 初手7枚の画面では R で引き直す
         if (isModalOpen('openingHandModal') && !isModalOpen('imageModal') && !isModalOpen('handSimModal') && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'r') {
             e.preventDefault();
-            drawOpeningHand();
+            redrawOpeningHand();
             return;
         }
         handlePlayShortcut(e);
@@ -2853,8 +2854,9 @@ function openOpeningHand() {
     if (warning) { showToast(warning, 'warn'); return; }
     const modal = document.getElementById('openingHandModal');
     if (!modal) return;
-    drawOpeningHand();
+    // 先に表示してから並べる（引き直しボタンの位置決めに実際の配置が必要なため）
     modal.classList.add('show');
+    drawOpeningHand();
 }
 
 function closeOpeningHand() {
@@ -2871,6 +2873,47 @@ function drawOpeningHand() {
     }
     openingHandCards = pool.slice(0, OPENING_HAND_SIZE);
     renderOpeningHand();
+}
+
+// 右上の引き直しボタン用: アイコンを1回転させてから引き直す
+function redrawOpeningHand() {
+    const btn = document.getElementById('openingHandRedrawBtn');
+    if (btn) {
+        btn.classList.remove('spin');
+        void btn.offsetWidth;
+        btn.classList.add('spin');
+    }
+    drawOpeningHand();
+}
+
+// 引き直しボタンを「閉じる」ボタンと一番右のカードのちょうど中間に置く
+function positionOpeningHandRedrawButton() {
+    const btn = document.getElementById('openingHandRedrawBtn');
+    const stage = btn ? btn.parentElement : null;
+    const closeBtn = document.getElementById('openingHandCloseBtn');
+    const cards = document.querySelectorAll('#openingHandGrid .opening-hand-card');
+    const last = cards[cards.length - 1];
+    if (!btn || !stage || !closeBtn || !last || !isModalOpen('openingHandModal')) return;
+
+    const stageRect = stage.getBoundingClientRect();
+    const closeRect = closeBtn.getBoundingClientRect();
+    const cardRect = last.getBoundingClientRect();
+    const size = btn.offsetWidth;
+    // 横: 「閉じる」の中心と、一番右のカードの右上あたりの中間
+    const cx = (closeRect.left + closeRect.width / 2 + cardRect.right - cardRect.width * 0.2) / 2;
+    // 縦: 見出し下の線（stage の上端）と、一番右のカードの右上の角の中間。
+    // カードは右に傾いているので、右上の角は外接矩形の上端より「幅 × sin(傾き)」だけ下にある
+    const angle = Math.abs(parseFloat(last.style.getPropertyValue('--oh-a')) || 0) * Math.PI / 180;
+    const cornerY = cardRect.top + (cardRect.width > 0 ? last.offsetWidth * (stageRect.width / (stage.offsetWidth || 1)) * Math.sin(angle) : 0);
+    const cy = (stageRect.top + cornerY) / 2;
+    // 開いた直後は表示アニメーションで全体が少し縮小されているので、その倍率を割り戻す
+    // （割り戻さないと、開いた直後と引き直した後でボタンの位置がずれる）
+    const scale = (stage.offsetWidth > 0 && stageRect.width > 0) ? stageRect.width / stage.offsetWidth : 1;
+    const left = Math.min(Math.max((cx - stageRect.left) / scale - size / 2, 6), stage.offsetWidth - size - 6);
+    const top = Math.max((cy - stageRect.top) / scale - size / 2, 6);
+    btn.style.left = left + 'px';
+    btn.style.top = top + 'px';
+    btn.style.right = 'auto';
 }
 
 function renderOpeningHand() {
@@ -2939,6 +2982,8 @@ function renderOpeningHand() {
         const lands = openingHandCards.filter(c => classifyCardType(c.typeLine) === 'land').length;
         info.innerText = '統率者を除く' + (masterDeck || []).length + '枚からランダムに' + openingHandCards.length + '枚 ／ 土地 ' + lands + '枚・土地以外 ' + (openingHandCards.length - lands) + '枚';
     }
+    // 見出しの文言を入れ終えてから測る（先に測ると見出しの高さが変わってずれる）
+    positionOpeningHandRedrawButton();
 }
 
 // -------------------------------------------------------------------------
