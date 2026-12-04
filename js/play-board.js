@@ -3,16 +3,16 @@
 function buildCardVisualHtml(safeCard, enableTokenTap = false) {
     const disp = getDisplayCardFace(safeCard);
     if (disp.imageUrl) {
-        return '<img src="' + disp.imageUrl + '" draggable="false" alt="' + disp.name + '">';
+        return '<img src="' + escapeHtml(disp.imageUrl) + '" draggable="false" alt="' + escapeHtml(disp.name) + '">';
     }
     if (safeCard.isToken) {
         const tapStyle = enableTokenTap ? 'cursor:pointer;' : '';
         const tapTitle = enableTokenTap ? ' title="クリックでタップ/アンタップ"' : '';
         return '<div class="token-visual-box" style="background:linear-gradient(135deg, #2c3e50, #1a252f); border-radius:6px; display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center; padding:6px; box-sizing:border-box; font-size:11px; color:#f1c40f; border:1px solid #f1c40f; ' + tapStyle + '"' + tapTitle + '>' +
                '<span style="font-size:9px; background:#f1c40f; color:#000; padding:1px 5px; border-radius:3px; font-weight:bold; margin-bottom:6px;">TOKEN</span>' +
-               '<b style="font-size:12px; color:#fff; word-break:break-all;">' + disp.name + '</b></div>';
+               '<b style="font-size:12px; color:#fff; word-break:break-all;">' + escapeHtml(disp.name) + '</b></div>';
     }
-    return '<div class="card-placeholder"><span>画像なし</span><span class="ph-name">' + disp.name + '</span></div>';
+    return '<div class="card-placeholder"><span>画像なし</span><span class="ph-name">' + escapeHtml(disp.name) + '</span></div>';
 }
 
 function createBattlefieldCardElement(safeCard, isAttachedChild = false, hostName = '') {
@@ -77,13 +77,13 @@ function createBattlefieldCardElement(safeCard, isAttachedChild = false, hostNam
         statusBadgesHtml += '<div class="status-chip flipped">🔄 裏面表示中</div>';
     }
     if (isAttachedChild) {
-        statusBadgesHtml += '<div class="status-chip attached">📎 ' + (hostName || '装着先') + 'の下</div>';
+        statusBadgesHtml += '<div class="status-chip attached">📎 ' + escapeHtml(hostName || '装着先') + 'の下</div>';
     }
     const counterBadgeHtml = safeCard.counters > 0 ? '<div class="counter-badge" title="カウンター: ' + safeCard.counters + '">' + safeCard.counters + '</div>' : '';
 
     div.innerHTML = '<div class="card-frame"><div class="card-visual">' + imgHtml + '</div>' + counterBadgeHtml + '<div class="card-overlay"></div></div>' +
         statusBadgesHtml +
-        '<div class="card-name" title="' + String(disp.name).replace(/"/g, '&quot;') + '">' + disp.name + '</div>';
+        '<div class="card-name" title="' + escapeHtml(disp.name) + '">' + escapeHtml(disp.name) + '</div>';
     const overlay = div.querySelector('.card-overlay');
 
     const imgEl = div.querySelector('img');
@@ -254,7 +254,7 @@ function renderPlayBoard() {
         let imgHtml = buildCardVisualHtml(safeCmd, false);
 
         div.innerHTML = '<div class="card-frame"><div class="card-visual">' + imgHtml + '</div></div>' +
-            '<div class="card-name" title="' + String(safeCmd.name).replace(/"/g, '&quot;') + '">' + safeCmd.name + '</div>';
+            '<div class="card-name" title="' + escapeHtml(safeCmd.name) + '">' + escapeHtml(safeCmd.name) + '</div>';
         
         const imgEl = div.querySelector('img');
         if (imgEl && safeCmd.imageUrl) imgEl.addEventListener('click', () => openModal(safeCmd.imageUrl, safeCmd.name));
@@ -343,7 +343,7 @@ function renderPlayBoard() {
             let imgHtml = buildCardVisualHtml(safeCard, false);
 
             div.innerHTML = '<div class="card-frame"><div class="card-visual">' + imgHtml + '</div><div class="card-overlay"></div></div>' +
-                '<div class="card-name" title="' + String(safeCard.name).replace(/"/g, '&quot;') + '">' + safeCard.name + '</div>';
+                '<div class="card-name" title="' + escapeHtml(safeCard.name) + '">' + escapeHtml(safeCard.name) + '</div>';
             const overlay = div.querySelector('.card-overlay');
 
             const imgEl = div.querySelector('img');
@@ -410,7 +410,7 @@ function renderPlayBoard() {
             let imgHtml = buildCardVisualHtml(safeCard, false);
 
             div.innerHTML = '<div class="card-frame"><div class="card-visual">' + imgHtml + '</div><div class="card-overlay"></div></div>' +
-                '<div class="card-name" title="' + String(safeCard.name).replace(/"/g, '&quot;') + '">' + safeCard.name + '</div>';
+                '<div class="card-name" title="' + escapeHtml(safeCard.name) + '">' + escapeHtml(safeCard.name) + '</div>';
             const overlay = div.querySelector('.card-overlay');
 
             const imgEl = div.querySelector('img');

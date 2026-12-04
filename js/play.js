@@ -333,6 +333,12 @@ function handleDragStart(e, uid) {
 
 function handleDragEnd(e) {
     e.target.classList.remove('dragging');
+    finishDrag();
+}
+
+// ドラッグ中の表示と状態を片付ける。ドロップで盤面を描き直すと、ブラウザによっては dragend が
+// 発火しないことがあるので、ドロップ側からも呼ぶ。
+function finishDrag() {
     document.querySelectorAll('.card-wrapper').forEach(el => el.classList.remove('drag-over'));
     document.querySelectorAll('.zone-drag-over').forEach(el => el.classList.remove('zone-drag-over'));
     setTimeout(() => document.body.classList.remove('is-dragging'), 0);
@@ -345,6 +351,7 @@ function handleDragLeave(e) { e.currentTarget.classList.remove('drag-over'); }
 function dropOnCard(e, targetUid, isLandRow) {
     e.preventDefault();
     e.stopPropagation();
+    setTimeout(finishDrag, 0);
     if (!draggedCardUid || draggedCardUid === String(targetUid)) return;
 
     let card = null;
@@ -367,6 +374,7 @@ function dropOnCard(e, targetUid, isLandRow) {
 
 function dropToBattlefieldRow(e, isLandRow) {
     e.preventDefault();
+    setTimeout(finishDrag, 0);
     if (!draggedCardUid) return;
 
     let card = null;
@@ -387,6 +395,7 @@ function dropToBattlefieldRow(e, isLandRow) {
 
 function dropToZone(e, targetZone) {
     e.preventDefault();
+    setTimeout(finishDrag, 0);
     if (!draggedCardUid) return;
 
     let card = null;

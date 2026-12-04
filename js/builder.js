@@ -30,7 +30,7 @@ function openSwapModal(candidateName) {
     mainCardNames.forEach((name) => {
         let btn = document.createElement('button');
         btn.className = 'list-btn';
-        btn.innerHTML = '🔄 <b>' + name + '</b> と入れ替える';
+        btn.innerHTML = '🔄 <b>' + escapeHtml(name) + '</b> と入れ替える';
         btn.addEventListener('click', () => executeSwap(name));
         container.appendChild(btn);
     });
@@ -148,6 +148,9 @@ function collectBuilderViewerItems() {
         .map(el => ({ el: el, name: el.dataset.viewerName, imageUrl: el.dataset.viewerImg, backName: el.dataset.viewerBackName || '', backImageUrl: el.dataset.viewerBackImg || '' }));
 }
 
+// デッキリストの1行に書ける枚数の上限
+const DECK_LINE_MAX_COUNT = 99;
+
 const BUILDER_EMPTY_HTML = '<div class="empty-state">' +
     '<div class="empty-icon">🃏</div>' +
     '<b>デッキリストを入力しましょう</b>' +
@@ -190,23 +193,22 @@ function loadDeckData(opts) {
 
     let savedCustomData = (decksData[currentDeckId] && decksData[currentDeckId].customCardData) || {};
 
-    let expandedDeck = [];
-    for (let line of mainDeckLines) {
-        let match = line.match(/^(\d+)\s+(.+)$/);
-        let count = 1;
-        let cardName = line;
-        if (match) { count = parseInt(match[1], 10); cardName = match[2]; }
-        for (let i = 0; i < count; i++) { expandedDeck.push(cardName); }
-    }
-
-    let expandedCandidate = [];
-    for (let line of candidateLines) {
-        let match = line.match(/^(\d+)\s+(.+)$/);
-        let count = 1;
-        let cardName = line;
-        if (match) { count = parseInt(match[1], 10); cardName = match[2]; }
-        for (let i = 0; i < count; i++) { expandedCandidate.push(cardName); }
-    }
+    // 「枚数 カード名」の行を1枚ずつに展開する。枚数は上限で丸める（巨大な数で固まらないようにするため）
+    let countWasCapped = false;
+    const expandLines = (srcLines) => {
+        const out = [];
+        for (let line of srcLines) {
+            let match = line.match(/^(\d+)\s+(.+)$/);
+            let count = 1;
+            let cardName = line;
+            if (match) { count = parseInt(match[1], 10); cardName = match[2]; }
+            if (count > DECK_LINE_MAX_COUNT) { count = DECK_LINE_MAX_COUNT; countWasCapped = true; }
+            for (let i = 0; i < count; i++) { out.push(cardName); }
+        }
+        return out;
+    };
+    let expandedDeck = expandLines(mainDeckLines);
+    let expandedCandidate = expandLines(candidateLines);
 
     const ROLE_RULE_VERSION = 2;
     const deckEntry = decksData[currentDeckId];
@@ -215,8 +217,18 @@ function loadDeckData(opts) {
     const applyCustomToCard = (cardObj, nameKey) => {
         const custom = savedCustomData[nameKey] || savedCustomData[sanitizeSearchKeyword(nameKey)];
         if (custom) {
-            if (Array.isArray(custom.roles)) cardObj.roles = [...custom.roles];
-            if (Array.isArray(custom.manaSources)) cardObj.manaSources = [...custom.manaSources];
+            const fromCache = hasCardData(cardObj);
+            // カード情報が無いまま保存された自動推定のタグは、取得済みの情報から付けたタグを上書きしない
+            const sameSet = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every(x => b.includes(x));
+            const savedWithoutData = !custom.typeLine || custom.typeLine === 'Other';
+            let provisional = false;
+            if (fromCache && savedWithoutData) {
+                const blank = createSafeCardObject({ name: cardObj.name, isLand: cardObj.isLand }, cardObj.name);
+                provisional = (!Array.isArray(custom.roles) || sameSet(custom.roles, blank.roles)) &&
+                              (!Array.isArray(custom.manaSources) || sameSet(custom.manaSources, blank.manaSources));
+            }
+            if (!provisional && Array.isArray(custom.roles)) cardObj.roles = [...custom.roles];
+            if (!provisional && Array.isArray(custom.manaSources)) cardObj.manaSources = [...custom.manaSources];
             if (custom.imageUrl) cardObj.imageUrl = custom.imageUrl;
             if (custom.backFace) cardObj.backFace = { ...custom.backFace };
             // キャッシュが消えていても、デッキに保存した情報から復元する
@@ -225,8 +237,11 @@ function loadDeckData(opts) {
                 cardObj.manaCost = custom.manaCost || '';
                 cardObj.cmc = typeof custom.cmc === 'number' ? custom.cmc : 0;
                 cardObj.isLand = !!custom.isLand;
+                if (typeof custom.oracleText === 'string') cardObj.oracleText = custom.oracleText;
             }
-            if (!Array.isArray(cardObj.producedMana) && Array.isArray(custom.producedMana)) {
+            // ルール文まで復元できなかったカードは producedMana を未取得のままにして、再取得の対象にする
+            const complete = fromCache || typeof custom.oracleText === 'string';
+            if (complete && !Array.isArray(cardObj.producedMana) && Array.isArray(custom.producedMana)) {
                 cardObj.producedMana = [...custom.producedMana];
             }
         }
@@ -269,7 +284,8 @@ function loadDeckData(opts) {
             deckEntry.rolesRuleVersion = ROLE_RULE_VERSION;
             saveDecksToStorage();
         }
-        if (!silent) showToast('デッキの読み込みが完了しました！');
+        if (countWasCapped) showToast('1行の枚数は ' + DECK_LINE_MAX_COUNT + ' 枚までです。超えた分は ' + DECK_LINE_MAX_COUNT + ' 枚として読み込みました', 'warn');
+        else if (!silent) showToast('デッキの読み込みが完了しました！');
         // 画像が未設定のカードは自動で取得する（日本語版優先）
         fetchMissingCardData({ auto: true });
     } catch (e) {
@@ -408,15 +424,7 @@ function updateCardInStorageList(cardUid, safeCard) {
         });
     }
 
-    if (targetName) {
-        let cache = getCardCache();
-        if (cache[targetName]) {
-            cache[targetName].roles = [...safeCard.roles];
-            cache[targetName].manaSources = [...safeCard.manaSources];
-            saveCardCache(cache);
-        }
-    }
-
+    // タグはデッキごとの設定として保存する（全デッキ共通のカードキャッシュには書かない）
     saveDecksToStorage();
 }
 
@@ -608,23 +616,24 @@ function createCardWrapperElement(card, isCandidate = false) {
     }
 
     if (safeCard.backFace) {
-        badgesHtml += '<span class="role-icon-badge" style="background:#5c4d1a; color:#f1c40f;" title="両面カード（裏面: ' + safeCard.backFace.name + '）">🔄</span>';
+        badgesHtml += '<span class="role-icon-badge" style="background:#5c4d1a; color:#f1c40f;" title="両面カード（裏面: ' + escapeHtml(safeCard.backFace.name) + '）">🔄</span>';
     }
 
     if (!badgesHtml) {
         badgesHtml = '<span class="role-icon-badge" onclick="openTagModal(\'' + safeCard.uid + '\')" title="タグを追加">➕</span>';
     }
 
-    const placeholderInner = '<span>📷 画像未設定</span><span class="ph-name">' + safeCard.name + '</span>';
+    const placeholderInner = '<span>📷 画像未設定</span><span class="ph-name">' + escapeHtml(safeCard.name) + '</span>';
     let imgHtml = '';
     if (safeCard.imageUrl) {
-        imgHtml = '<img src="' + safeCard.imageUrl + '" alt="' + safeCard.name + '" loading="lazy" onerror="this.onerror=null; this.style.display=\'none\'; this.nextElementSibling.style.display=\'flex\';">' +
+        imgHtml = '<img src="' + escapeHtml(safeCard.imageUrl) + '" alt="' + escapeHtml(safeCard.name) + '" loading="lazy" onerror="this.onerror=null; this.style.display=\'none\'; this.nextElementSibling.style.display=\'flex\';">' +
                   '<div class="card-placeholder clickable" style="display:none;" title="クリックして画像を検索・選択">' + placeholderInner + '</div>';
     } else {
         imgHtml = '<div class="card-placeholder clickable" title="クリックして画像を検索・選択">' + placeholderInner + '</div>';
     }
 
-    const escapedName = safeCard.name.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+    // onclick の中の JS 文字列として安全にしたうえで、属性値として HTML エスケープする
+    const escapedName = escapeHtml(safeCard.name.replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
     let swapBtnHtml = isCandidate ? '<div class="card-mini-actions"><button class="mini-btn" style="background:#2980b9;" onclick="openSwapModal(\'' + escapedName + '\')">🔄 メインと入替</button></div>' : '';
     let assignImgBtnHtml = '<div class="card-mini-actions">' +
         '<button class="mini-btn" onclick="openTagModal(\'' + safeCard.uid + '\')" title="枠・マナソースのタグを編集">🏷️ タグ</button>' +
@@ -638,7 +647,7 @@ function createCardWrapperElement(card, isCandidate = false) {
         '<div class="card-tags-row">' +
         '<div class="card-icon-badges">' + badgesHtml + '</div>' +
         '</div>' +
-        '<div class="card-name" title="' + safeCard.name.replace(/"/g, '&quot;') + '">' + safeCard.name + '</div>';
+        '<div class="card-name" title="' + escapeHtml(safeCard.name) + '">' + escapeHtml(safeCard.name) + '</div>';
     
     const imgEl = wrapper.querySelector('img');
     if (imgEl && safeCard.imageUrl) {

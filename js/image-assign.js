@@ -7,9 +7,9 @@ function openImageAssignModal(cardName) {
     const resultsContainer = document.getElementById('imageAssignResults');
 
     if (titleEl) {
-        titleEl.innerHTML = '「' + cardName + '」の画像を選択' +
+        titleEl.innerHTML = '「' + escapeHtml(cardName) + '」の画像を選択' +
             '<div class="image-assign-search">' +
-            '<input type="text" id="imageAssignSearchInput" value="' + cardName.replace(/"/g, '&quot;') + '" placeholder="カード名（日本語 または 英語名）">' +
+            '<input type="text" id="imageAssignSearchInput" value="' + escapeHtml(cardName) + '" placeholder="カード名（日本語 または 英語名）">' +
             '<button class="secondary-btn" id="imageAssignReSearchBtn">🔍 検索</button>' +
             '</div>';
 
@@ -91,13 +91,13 @@ function renderImageAssignCandidates(items, originalName) {
 
         if (!imageUrl) return;
 
-        const dfcLabel = facesInfo.backFace ? '<br><span style="color:#f1c40f; font-size:9px;">🔄 両面 (' + facesInfo.backFace.name + ')</span>' : '';
+        const dfcLabel = facesInfo.backFace ? '<br><span style="color:#f1c40f; font-size:9px;">🔄 両面 (' + escapeHtml(facesInfo.backFace.name) + ')</span>' : '';
 
         const itemDiv = document.createElement('div');
         itemDiv.className = 'image-assign-item';
         
-        itemDiv.innerHTML = '<img src="' + imageUrl + '" alt="' + cardName + '" loading="lazy">' +
-            '<div class="ia-name">' + cardName + '<br><span style="color: var(--muted); font-size: 9.5px;">(' + setName + ')</span>' + dfcLabel + '</div>';
+        itemDiv.innerHTML = '<img src="' + escapeHtml(imageUrl) + '" alt="' + escapeHtml(cardName) + '" loading="lazy">' +
+            '<div class="ia-name">' + escapeHtml(cardName) + '<br><span style="color: var(--muted); font-size: 9.5px;">(' + escapeHtml(setName) + ')</span>' + dfcLabel + '</div>';
 
         itemDiv.addEventListener('click', () => {
             assignSelectedImageToCard(originalName, cardData, imageUrl);
@@ -133,7 +133,9 @@ function applyImageUrlToCardObj(cardObj, targetName, normalizedTargetName, image
         cardObj.backFace = backFace ? { ...backFace } : null;
         if (cardData) {
             if (cardData.type_line) cardObj.typeLine = cardData.type_line;
-            if (cardData.mana_cost !== undefined) cardObj.manaCost = cardData.mana_cost;
+            // 両面カードはマナコストが第1面にしか無い
+            const faceCost = (cardData.card_faces && cardData.card_faces[0] && cardData.card_faces[0].mana_cost) || '';
+            if (cardData.mana_cost !== undefined || faceCost) cardObj.manaCost = cardData.mana_cost || faceCost;
             if (cardData.cmc !== undefined) cardObj.cmc = cardData.cmc;
             const oracle = cardData.oracle_text || (cardData.card_faces ? cardData.card_faces.map(f => f.oracle_text).join(' ') : '');
             if (oracle) cardObj.oracleText = oracle;

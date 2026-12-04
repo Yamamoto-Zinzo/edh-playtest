@@ -152,8 +152,8 @@ function renderSearchResults(items, resultsContainer, opts) {
                 '<span class="sr-type">' + escapeHtml(info.type) + '</span> ' + escapeHtml(info.text) + '</div>';
         }
 
-        div.innerHTML = '<img src="' + imageUrl + '" alt="' + cardName + '" title="クリックで拡大">' +
-            '<div class="sr-name">' + cardName + dfcBadge + textHtml + '</div>' +
+        div.innerHTML = '<img src="' + escapeHtml(imageUrl) + '" alt="' + escapeHtml(cardName) + '" title="クリックで拡大">' +
+            '<div class="sr-name">' + escapeHtml(cardName) + dfcBadge + textHtml + '</div>' +
             '<div class="sr-actions">' +
             '<button class="secondary-btn accent btn-add-main" title="メインデッキに追加">＋メイン</button>' +
             '<button class="secondary-btn btn-add-cand" title="候補カード枠に追加">＋候補</button>' +

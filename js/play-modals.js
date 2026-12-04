@@ -189,7 +189,7 @@ function openAttachModal(sourceUid) {
             const btn = document.createElement('button');
             btn.className = 'list-btn';
             const kindLabel = target.isCommander ? ' [統率者]' : (target.isToken ? ' [トークン]' : (target.isLand ? ' [土地]' : ''));
-            btn.innerHTML = '📎 <b>' + dispTarget.name + '</b>' + kindLabel + ' に装着する';
+            btn.innerHTML = '📎 <b>' + escapeHtml(dispTarget.name) + '</b>' + kindLabel + ' に装着する';
             btn.addEventListener('click', () => attachCardToTarget(attachingSourceUid, String(target.uid)));
             listContainer.appendChild(btn);
         });
@@ -205,18 +205,42 @@ function closeAttachModal() {
     attachingSourceUid = null;
 }
 
+// source を target に装着する。盤面は装着を1段までしか描画しないので、2段以上や輪にならないようにつなぎ直す。
+// 戻り値は実際の装着先（target がすでに何かに付いていれば、そのいちばん上のカード）。
+function resolveAttachHost(cards, sourceCard, targetCard) {
+    const byUid = (uid) => (cards || []).find(c => c && String(c.uid) === String(uid));
+    let host = targetCard;
+    const seen = new Set();
+    while (host.attachedToUid && !seen.has(String(host.uid))) {
+        seen.add(String(host.uid));
+        const next = byUid(host.attachedToUid);
+        if (!next) break;
+        host = next;
+    }
+    // たどった先が source 自身なら、target を外して target を装着先にする
+    if (host === sourceCard || seen.has(String(sourceCard.uid))) {
+        targetCard.attachedToUid = null;
+        host = targetCard;
+    }
+    sourceCard.attachedToUid = String(host.uid);
+    // source に付いていたカードも、同じ装着先へ付け替える
+    (cards || []).forEach(c => {
+        if (c && c !== host && c !== sourceCard && c.attachedToUid && String(c.attachedToUid) === String(sourceCard.uid)) {
+            c.attachedToUid = String(host.uid);
+        }
+    });
+    return host;
+}
+
 function attachCardToTarget(sourceUid, targetUid) {
     const sourceCard = (battlefield || []).find(c => c && String(c.uid) === String(sourceUid));
     const targetCard = (battlefield || []).find(c => c && String(c.uid) === String(targetUid));
-    if (!sourceCard || !targetCard) return;
+    if (!sourceCard || !targetCard || sourceCard === targetCard) return;
 
-    if (targetCard.attachedToUid && String(targetCard.attachedToUid) === String(sourceCard.uid)) {
-        targetCard.attachedToUid = null;
-    }
-    sourceCard.attachedToUid = String(targetCard.uid);
+    const hostCard = resolveAttachHost(battlefield, sourceCard, targetCard);
     closeAttachModal();
     renderPlayBoard();
-    showToast("「" + getDisplayCardFace(sourceCard).name + "」を「" + getDisplayCardFace(targetCard).name + "」の下に装着しました");
+    showToast("「" + getDisplayCardFace(sourceCard).name + "」を「" + getDisplayCardFace(hostCard).name + "」の下に装着しました");
 }
 
 function detachCard(sourceUid) {
@@ -281,11 +305,11 @@ function renderPeekModal() {
         wrapper.className = 'card-wrapper';
 
         let imgHtml = safeCard.imageUrl
-            ? '<img src="' + safeCard.imageUrl + '" alt="' + safeCard.name + '">'
-            : '<div class="card-visual"><div class="card-placeholder"><span class="ph-name">' + safeCard.name + '</span></div></div>';
+            ? '<img src="' + escapeHtml(safeCard.imageUrl) + '" alt="' + escapeHtml(safeCard.name) + '">'
+            : '<div class="card-visual"><div class="card-placeholder"><span class="ph-name">' + escapeHtml(safeCard.name) + '</span></div></div>';
 
         wrapper.innerHTML = imgHtml +
-            '<div class="card-name" style="color:#fff; font-weight:bold;" title="' + safeCard.name + '">' + (idx + 1) + '. ' + safeCard.name + '</div>';
+            '<div class="card-name" style="color:#fff; font-weight:bold;" title="' + escapeHtml(safeCard.name) + '">' + (idx + 1) + '. ' + escapeHtml(safeCard.name) + '</div>';
 
         const imgEl = wrapper.querySelector('img');
         if (imgEl && safeCard.imageUrl) {

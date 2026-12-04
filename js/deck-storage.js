@@ -46,13 +46,18 @@ function saveDecksToStorage() {
             // カード情報が未取得のときは、保存済みの情報を空で上書きしない
             const prev = customCardData[c.name] || {};
             const hasData = hasCardData(c);
+            // 未取得のカードに自動で付いた仮のタグは保存しない（取得後のタグを上書きしてしまうため）
+            const provisional = looksLikePlaceholderCard(c);
+            // ルール文は、Scryfall から取得できているとき（producedMana がある）だけ保存する
+            const fetched = hasData && Array.isArray(c.producedMana);
             customCardData[c.name] = {
-                roles: [...(c.roles || [])],
-                manaSources: [...(c.manaSources || [])],
+                roles: provisional ? prev.roles : [...(c.roles || [])],
+                manaSources: provisional ? prev.manaSources : [...(c.manaSources || [])],
                 imageUrl: c.imageUrl,
                 backFace: c.backFace ? { ...c.backFace } : null,
                 typeLine: hasData ? c.typeLine : prev.typeLine,
                 manaCost: hasData ? c.manaCost : prev.manaCost,
+                oracleText: fetched ? (c.oracleText || '') : prev.oracleText,
                 cmc: hasData ? c.cmc : prev.cmc,
                 isLand: hasData ? c.isLand : prev.isLand,
                 producedMana: Array.isArray(c.producedMana) ? [...c.producedMana] : prev.producedMana
@@ -194,11 +199,20 @@ function importDeckFile(event) {
     if (!file) return;
 
     const reader = new FileReader();
-    reader.onload = function(e) {
+    reader.onload = async function(e) {
         const text = e.target.result;
         const textarea = document.getElementById('deckInput');
         const candidateArea = document.getElementById('candidateInput');
-        
+        event.target.value = '';
+
+        // 選択中のデッキに中身があるときは、上書きする前に確認する
+        const hasContent = !!((textarea && textarea.value.trim()) || (candidateArea && candidateArea.value.trim()));
+        if (hasContent) {
+            const current = (currentDeckId && decksData[currentDeckId] && decksData[currentDeckId].name) || '選択中のデッキ';
+            const ok = await uiConfirm('デッキの読込', '「' + current + '」のリストと名前を「' + file.name + '」の内容で置き換えます。元に戻せません。\n残したい場合は、先に「新規デッキ」を作ってから読み込んでください。', '置き換える', true);
+            if (!ok) return;
+        }
+
         if (text.includes('[Candidate]')) {
             let parts = text.split('[Candidate]');
             let mainPart = parts[0].replace('[Deck]', '').trim();
@@ -206,7 +220,9 @@ function importDeckFile(event) {
             if (textarea) textarea.value = mainPart;
             if (candidateArea) candidateArea.value = candPart;
         } else {
-            if (textarea) textarea.value = text;
+            if (textarea) textarea.value = text.replace('[Deck]', '').trim();
+            // 候補の区切りが無いファイルでは、前のデッキの候補を残さない
+            if (candidateArea) candidateArea.value = '';
         }
         
         saveDecksToStorage();
@@ -217,7 +233,6 @@ function importDeckFile(event) {
         }
         loadDeckData({ silent: true });
         showToast("「" + file.name + "」をインポートしました！");
-        event.target.value = '';
     };
     reader.readAsText(file);
 }
