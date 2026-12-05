@@ -132,3 +132,15 @@ test('/api/search: 同じ検索は 10 分のあいだメモリから返し、WON
         globalThis.fetch = realFetch;
     }
 });
+
+test('/api/search: 件数があるのに出品を取り出せないページは 502 で知らせる（黙って「出品なし」にしない）', async () => {
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = async () => new Response('<html><body><h1>12件のデータがヒットしました</h1><p>構造が変わった</p></body></html>', { status: 200, headers: { 'Content-Type': 'text/html' } });
+    try {
+        const res = await call('/api/search?card=broken-page', { headers: { 'X-Price-Token': 'secret-token' } });
+        assert.equal(res.status, 502);
+        assert.match((await res.json()).error, /読めませんでした/);
+    } finally {
+        globalThis.fetch = realFetch;
+    }
+});

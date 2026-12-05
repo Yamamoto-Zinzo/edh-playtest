@@ -11,7 +11,7 @@ const fs = require('fs');
 const path = require('path');
 // HTML の解析と URL の組み立ては worker/ と共有する
 const wonder = require('./lib/wonder.js');
-const { parseResultPage, buildUpstreamUrl, parseSearchQuery, clampMaxPages, pickResolveTargets, resolveRedirect, PAGE_LIMIT } = wonder;
+const { parseResultPage, parseFailure, buildUpstreamUrl, parseSearchQuery, clampMaxPages, pickResolveTargets, resolveRedirect, PAGE_LIMIT } = wonder;
 
 const PORT = Number(process.env.PORT) || 8765;
 const PUBLIC_DIR = __dirname;
@@ -83,11 +83,13 @@ async function handleSearch(url, res) {
 
     try {
         const first = parseResultPage(await fetchUpstream(buildUpstreamUrl(q, 1), { fresh }));
+        if (parseFailure(first, 1)) throw new Error(parseFailure(first, 1));
         const rows = first.rows;
         const totalPages = Math.ceil(first.total / PAGE_LIMIT);
         const pagesToFetch = Math.min(totalPages, maxPages);
         for (let page = 2; page <= pagesToFetch; page++) {
             const more = parseResultPage(await fetchUpstream(buildUpstreamUrl(q, page), { fresh }));
+            if (parseFailure(more, page)) throw new Error(parseFailure(more, page));
             rows.push(...more.rows);
         }
         sendJson(res, 200, {

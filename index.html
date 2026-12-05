@@ -286,20 +286,8 @@
     <!-- 3. 価格調査画面（WONDER のショップ価格サーチ。手元の server.js か合言葉つきの中継（worker/）が必要） -->
     <div class="view-container" id="viewPrice">
         <div class="price-page">
-            <!-- 価格調査の接続先（手元の npm start か、合言葉つきの中継）の案内と、合言葉の入力欄 -->
+            <!-- 価格調査の接続先（手元の npm start か、合言葉つきの中継）の切り替えと案内、合言葉の入力欄 -->
             <section class="panel local-notice" id="priceLocalNotice">
-                <details id="priceLocalHelp">
-                    <summary>価格調査が使える条件（手元か合言葉つきの中継）</summary>
-                    <p class="hint"><strong>価格調査（WONDER のショップ価格）は、手元の PC か合言葉つきの中継でだけ使えます。</strong>WONDER は API を公開しておらず、プログラムで検索した結果を不特定多数に提供するには管理者の事前承諾が必要なためです。手元や合言葉つきの中継では、それぞれの利用者が人の操作で 2 秒以上の間隔を空けて問い合わせる使い方にしています。</p>
-                    <p class="hint">接続先は下の切り替えで選べます。何も選んでいなければ、手元のサーバーがあればそれを、無ければ合言葉つきの中継を使います。公開サイトで使うときは、「価格を調べる」を押すと中継の合言葉を聞かれるので入力してください。一度入れればこのブラウザに保存され、次回からは聞かれません（下の「合言葉つきの中継を使う」から入れ直せます）。手元で動かすときの手順は次のとおりです。</p>
-                    <ol class="steps">
-                        <li>Node.js（18 以上）を入れる</li>
-                        <li>このツールを取得する: <code>git clone https://github.com/anatowa/edh-playtest.git</code>（または GitHub の「Code → Download ZIP」）</li>
-                        <li>そのフォルダで <code>npm start</code> を実行する</li>
-                        <li>ブラウザで <code>http://127.0.0.1:8765/index.html</code> を開き、この価格調査タブを使う</li>
-                    </ol>
-                    <p class="hint no-margin">公開サイトで作ったデッキは、そのまま公開サイトの価格調査タブで（合言葉つきの中継で）調べられます。手元で調べたい場合は、デッキがブラウザとサイトごとに別に保存されるため、デッキ構築画面の「デッキリストを .txt で保存」で書き出し、手元で読み込んでください。</p>
-                </details>
                 <!-- 接続先の切り替え。選んだ値は localStorage（edh_price_relay の mode）に保存する -->
                 <div class="via-row">
                     <span class="via-label">接続先</span>
@@ -309,6 +297,27 @@
                     </div>
                 </div>
                 <p class="state" id="priceLocalState"></p>
+                <!-- 使える条件と注意。中継（worker/）のレート制限や保存先と食い違わないように保つ -->
+                <details id="priceNotes">
+                    <summary>価格調査が使える条件と注意</summary>
+                    <ul class="notes">
+                        <li>価格調査（WONDER のショップ価格）は、手元の PC で <code>npm start</code> したときか、合言葉つきの中継に接続したときだけ使えます。WONDER は API を公開しておらず、検索結果を不特定多数に提供するには管理者の承諾が要るため、限られた人だけで使います。</li>
+                        <li>接続先は上の切り替えで選びます。何も選んでいなければ、手元のサーバーがあればそれを、無ければ中継を使います。中継の合言葉は「価格を調べる」を押したときに聞かれ、一度入れればこのブラウザに保存されます。</li>
+                        <li>検索は「価格を調べる」を押したときだけ行い、自動で繰り返さないでください。カード 1 種ごとに 2 秒以上空けるので、デッキ 1 つで数分かかります。</li>
+                        <li>中継には上限があります（同じ回線から 1 分に 40 件、全体で 1 分に 300 件）。「利用が多すぎます」と出たら 1 分ほど待ってください。</li>
+                        <li>合言葉は他の人に渡さず、共用の PC では入れないでください。合言葉、カードリスト、前回の結果はこのブラウザにだけ保存されます。</li>
+                        <li>価格は WONDER に載っている時点のもので、送料は含みません。</li>
+                        <li>WONDER のページの構造が変わると「WONDER のページを読めませんでした」と出ます。そのときは作者に知らせてください。WONDER（Wisdom Guild）から申し入れがあれば、この機能は止めます。</li>
+                        <li>手元で動かす手順
+                            <ol class="steps">
+                                <li>Node.js（18 以上）を入れる</li>
+                                <li><code>git clone https://github.com/anatowa/edh-playtest.git</code> でこのツールを取得する</li>
+                                <li>取得したフォルダで <code>npm start</code> を実行する</li>
+                                <li>ブラウザで <code>http://127.0.0.1:8765/index.html</code> を開く</li>
+                            </ol>
+                        </li>
+                    </ul>
+                </details>
                 <!-- 合言葉つきの中継（Cloudflare Workers）。URL と合言葉はこのブラウザの localStorage にだけ保存する -->
                 <details class="relay" id="priceRelayGroup">
                     <summary>合言葉つきの中継を使う</summary>

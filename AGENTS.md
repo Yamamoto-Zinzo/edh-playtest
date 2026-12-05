@@ -61,7 +61,7 @@ tests/              テスト（*.test.js）と、その補助（helpers/）
 | `price-search-ui.js` | 価格調査画面（接続先の判定、中継の設定、検索条件、取得、結果の描画、カード画像のポップオーバー、保存と復元） | 触る |
 | `main.js` | 起動処理（保存データの復元、イベント登録） | 触る |
 
-`server.js` はブラウザでは読み込まず、`npm start` で Node.js が実行します。`/api/search` が WONDER の検索結果を JSON で返し、`/api/resolve` が「売り場」リンクのリダイレクト先を返します。HTML の解析は `lib/wonder.js` にあり、`server.js` の `module.exports` からも取り出せるので、テストは `require('../server.js')` で行います（require しても listen はしません）。
+`server.js` はブラウザでは読み込まず、`npm start` で Node.js が実行します。`/api/search` が WONDER の検索結果を JSON で返し、`/api/resolve` が「売り場」リンクのリダイレクト先を返します。HTML の解析は `lib/wonder.js` にあり、`server.js` の `module.exports` からも取り出せるので、テストは `require('../server.js')` で行います（require しても listen はしません）。件数は読めたのに出品を取り出せないページは `parseFailure` で解析失敗（502）にし、黙って「出品なし」にはしません（WONDER のページ構造が変わったときに気づけるように）。
 
 `worker/src/index.js` は同じ `/api/search` と `/api/resolve` を Cloudflare Workers で提供するもので、応答の形式は `server.js` と同じにしています。画面側（`probePriceServer`）は起動時に同じサーバーの `/api` を確かめ、無ければ中継の URL と合言葉（`X-Price-Token`）で中継を確かめて、届くほうを接続先（`priceState.via`）にします。どちらも無ければ、検索ボタンを押したときにモーダル（`askPriceRelayToken`）で合言葉を聞き、届いてから検索します。価格調査タブの「接続先」の切り替え（`setPriceMode`）で手元か中継かを固定でき、選んだ値（`priceState.mode`）は `edh_price_relay` に保存します。「手元のサーバー」を選んでいるときは中継に倒さず、合言葉も聞きません。デプロイの手順は `worker/README.md` にあります。
 

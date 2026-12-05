@@ -13,7 +13,7 @@
 //     Cache API は *.workers.dev では何もしないため、キャッシュはメモリ（200 件・16 MB まで）に持ち、独自ドメインで動かしたときだけ Cache API も使う）
 
 import {
-    parseResultPage, buildUpstreamUrl, parseSearchQuery, clampMaxPages, pickResolveTargets, resolveRedirect, PAGE_LIMIT
+    parseResultPage, parseFailure, buildUpstreamUrl, parseSearchQuery, clampMaxPages, pickResolveTargets, resolveRedirect, PAGE_LIMIT
 } from '../../lib/wonder.js';
 
 const USER_AGENT = 'edh-playtest-price-relay/0.1 (personal use)';
@@ -208,11 +208,13 @@ async function handleSearch(url, ctx, cors) {
     const fresh = sp.get('fresh') === '1';
 
     const first = parseResultPage(await fetchUpstream(buildUpstreamUrl(q, 1), fresh, ctx));
+    if (parseFailure(first, 1)) throw new Error(parseFailure(first, 1));
     const rows = first.rows;
     const totalPages = Math.ceil(first.total / PAGE_LIMIT);
     const pagesToFetch = Math.min(totalPages, maxPages);
     for (let page = 2; page <= pagesToFetch; page++) {
         const more = parseResultPage(await fetchUpstream(buildUpstreamUrl(q, page), fresh, ctx));
+        if (parseFailure(more, page)) throw new Error(parseFailure(more, page));
         rows.push(...more.rows);
     }
     return json({
