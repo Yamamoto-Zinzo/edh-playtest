@@ -11,6 +11,7 @@ const PRICE_LANG_LABEL = {
 const PRICE_STATE_ORDER = ['GM', 'MT', 'NM', 'EX', 'VG', 'GD', 'PR'];
 const PRICE_COMBO_SHOPS = 12; // 組み合わせ探索の候補ショップ数（2^12 = 4096 通り）
 const PRICE_MAX_CARDS = 120; // 一度に調べられるカードの種類数（100 枚のデッキと検討中の 20 枚を想定。WONDER への問い合わせはカード 1 種につき 1 回）
+const PRICE_MAX_QTY = 4; // 同じカードに指定できる枚数の上限（それより大きい指定は 4 に丸める）
 
 function formatYen(n) {
     return Math.round(Number(n)).toLocaleString('ja-JP') + ' 円';
@@ -23,7 +24,7 @@ function priceLangLabel(code) {
 // ---------- 入力の解釈 ----------
 
 // 「4 稲妻」「稲妻 x4」「稲妻 ×4」「x4 稲妻」「稲妻 4」などを {name, qty} に分解。# や // で始まる行は無視。
-// 同じカードが複数行にあれば枚数を合算する。
+// 同じカードが複数行にあれば 1 つにまとめる（枚数は大きいほう）。枚数は 1〜PRICE_MAX_QTY に丸める。
 function parsePriceCardLines(text) {
     const out = [];
     for (const raw of String(text || '').split(/\r?\n/)) {
@@ -35,12 +36,14 @@ function parsePriceCardLines(text) {
         else if ((m = line.match(/^[x×](\d+)\s+(.+)$/i))) { qty = Number(m[1]); line = m[2]; }
         else if ((m = line.match(/^(.+?)\s*[x×*]\s*(\d+)$/i))) { line = m[1]; qty = Number(m[2]); }
         else if ((m = line.match(/^(.+?)\s+(\d+)$/))) { line = m[1]; qty = Number(m[2]); }
-        out.push({ name: line.trim(), qty: Math.max(1, qty) });
+        out.push({ name: line.trim(), qty: Math.min(PRICE_MAX_QTY, Math.max(1, qty)) });
     }
+    // 同じカードが複数行にあれば 1 つにまとめる。統率者戦ではデッキと検討中のカードが重なることが多く、
+    // 足すと余分に買うことになるので、枚数は大きいほうを採る（「4 稲妻」と「稲妻」なら 4）
     const merged = new Map();
     for (const r of out) {
         const key = r.name.toLowerCase();
-        if (merged.has(key)) merged.get(key).qty += r.qty;
+        if (merged.has(key)) merged.get(key).qty = Math.max(merged.get(key).qty, r.qty);
         else merged.set(key, { name: r.name, qty: r.qty });
     }
     return [...merged.values()];

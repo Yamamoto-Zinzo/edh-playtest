@@ -7,8 +7,8 @@ const app = loadApp(['core', 'price-search']);
 const {
     parsePriceCardLines, applyPriceFilters, fillCheapest, computePricePlan,
     priceSummaryRows, priceTableText, priceStateRank, sortPriceOffers, priceShopHomeFrom, priceAgeText,
-    priceCardLimitError, PRICE_MAX_CARDS
-} = app('parsePriceCardLines', 'applyPriceFilters', 'fillCheapest', 'computePricePlan', 'priceCardLimitError', 'PRICE_MAX_CARDS',
+    priceCardLimitError, PRICE_MAX_CARDS, PRICE_MAX_QTY
+} = app('parsePriceCardLines', 'applyPriceFilters', 'fillCheapest', 'computePricePlan', 'priceCardLimitError', 'PRICE_MAX_CARDS', 'PRICE_MAX_QTY',
     'priceSummaryRows', 'priceTableText', 'priceStateRank', 'sortPriceOffers', 'priceShopHomeFrom', 'priceAgeText');
 
 // 出品を短く書くための補助
@@ -17,7 +17,7 @@ const entry = (name, qty, offers) => ({ req: { name, qty }, data: { total: offer
 // vm の中で作られた配列・オブジェクトは deepEqual で直接比べられないので、素の値に戻す
 const plain = (v) => JSON.parse(JSON.stringify(v));
 
-test('入力の解釈: 枚数の書き方と # 行、同名の合算', () => {
+test('入力の解釈: 枚数の書き方と # 行、同名の重複は枚数の大きいほうにまとめる', () => {
     const text = [
         '4 稲妻',
         'Counterspell x2',
@@ -30,13 +30,25 @@ test('入力の解釈: 枚数の書き方と # 行、同名の合算', () => {
         'Ponder 2'
     ].join('\n');
     assert.deepEqual(plain(parsePriceCardLines(text)), [
-        { name: '稲妻', qty: 5 },
+        { name: '稲妻', qty: 4 },
         { name: 'Counterspell', qty: 2 },
         { name: '思考囲い', qty: 1 },
         { name: 'Brainstorm', qty: 3 },
         { name: 'Ponder', qty: 2 }
     ]);
     assert.deepEqual(plain(parsePriceCardLines('')), []);
+    // 大文字小文字の違いは同じカード。枚数なしの行を重ねても 1 枚のまま
+    assert.deepEqual(plain(parsePriceCardLines('Counterspell\ncounterspell\nCOUNTERSPELL')), [{ name: 'Counterspell', qty: 1 }]);
+});
+
+test('入力の解釈: 枚数は 4 枚までに丸める（0 は 1 枚）', () => {
+    assert.equal(PRICE_MAX_QTY, 4);
+    assert.deepEqual(plain(parsePriceCardLines('10 Forest\nSol Ring x4\n0 Ponder\n稲妻 ×99')), [
+        { name: 'Forest', qty: 4 },
+        { name: 'Sol Ring', qty: 4 },
+        { name: 'Ponder', qty: 1 },
+        { name: '稲妻', qty: 4 }
+    ]);
 });
 
 test('priceCardLimitError: 120 種までは通し、超えたら種類数を添えて断る', () => {
