@@ -100,6 +100,40 @@ test('computePricePlan: バラ買いの合計と、1 店にまとめる場合', 
     assert.equal(entries[0].runnerUp.diff, 40);
 });
 
+test('computePricePlan: 購入対象から外したカードは金額・店・比較に入れないが、最安は書いておく', () => {
+    const entries = [
+        entry('稲妻', 2, [offer('晴れる屋', 100, { stock: 4 }), offer('ドラスタ', 120, { stock: 4 })]),
+        Object.assign(entry('対抗呪文', 1, [offer('晴れる屋', 500), offer('ドラスタ', 300)]), { excluded: true })
+    ];
+    const plan = computePricePlan(entries);
+    assert.equal(plan.excluded, 1);
+    assert.equal(plan.cardsCount, 1);
+    assert.equal(plan.valid.length, 1);
+    assert.equal(plan.split.total, 200);
+    assert.deepEqual(plain(plan.plan.shopsUsed.map(s => s.shop)), ['晴れる屋']);
+    // ショップ比較も対象のカードだけで判定する（対抗呪文を持たない店でも「全て揃う」）
+    assert.deepEqual(plain(plan.shops.map(s => [s.shop, s.total, s.complete])), [['晴れる屋', 200, true], ['ドラスタ', 240, true]]);
+    assert.match(plan.verdict.text, /購入対象から外した 1 種は金額に含みません/);
+    // 外したカードにも最安を書いておく（表で灰色のまま金額を見せる）
+    assert.equal(entries[1].bestFill.total, 300);
+    const rows = priceSummaryRows(entries);
+    assert.deepEqual(plain(rows.map(r => r.excluded)), [false, true]);
+    // 全部外すと警告
+    entries[0].excluded = true;
+    const none = computePricePlan(entries);
+    assert.equal(none.verdict.kind, 'warn');
+    assert.equal(none.split.total, 0);
+    assert.match(none.verdict.text, /すべてのカードを購入対象から外しています/);
+    // 表データ: 購入対象の列と、合計は対象のカードだけ
+    entries[0].excluded = false;
+    const text = priceTableText(priceSummaryRows(entries), computePricePlan(entries), '\t');
+    const lines = text.split('\n');
+    assert.match(lines[0], /購入対象$/);
+    assert.match(lines[1], /○$/);
+    assert.match(lines[2], /対象外$/);
+    assert.match(lines[3], /^合計（送料別）\t\t\t2\t\t200\t/);
+});
+
 test('computePricePlan: 同額なら店数が少なくなる組み合わせを選ぶ', () => {
     const entries = [
         entry('A', 1, [offer('店1', 100), offer('店2', 100)]),

@@ -84,13 +84,22 @@ function fillCheapest(offers, qty) {
     return { picks, total, filled: qty - remaining, qty, complete: remaining <= 0 };
 }
 
-// entries: [{ req:{name,qty}, offers, error }] 。各 entry に bestFill / runnerUp を書き込む
+// entries: [{ req:{name,qty}, offers, error, excluded }] 。各 entry に bestFill / runnerUp を書き込む
+// excluded: 利用者が購入対象から外したカード。金額・購入リスト・ショップ比較には入れないが、
+// 表で灰色のまま金額を見せるために bestFill / runnerUp は書いておく
 // opts.skipCombo: 店の組み合わせ探索（重い）を省く。検索中にカードが届くたびに描き直すときに使う
 function computePricePlan(entries, opts) {
     const skipCombo = !!(opts && opts.skipCombo);
-    const valid = entries.filter(e => !e.error);
-    const cardsCount = entries.length;
+    const active = entries.filter(e => !e.excluded);
+    const excluded = entries.length - active.length;
+    const valid = active.filter(e => !e.error);
+    const cardsCount = active.length;
     const errors = cardsCount - valid.length; // 取得エラーで比較に含められなかったカード数
+    for (const e of entries) {
+        if (!e.excluded || e.error) continue;
+        e.bestFill = fillCheapest(e.offers, e.req.qty);
+        e.runnerUp = priceRunnerUp(e, e.bestFill);
+    }
 
     // --- バラ買い: カードごとに全店から最安。送料を含めないので、これが常に最安 ---
     // complete: 在庫不足もエラーもない / shortage: 在庫が足りないカードがある（エラーとは区別する）
@@ -167,8 +176,12 @@ function computePricePlan(entries, opts) {
         verdict.kind = 'warn';
         verdict.text += ' 取得できなかった ' + errors + ' 種は金額に含みません。';
     }
+    if (excluded) {
+        if (!active.length) verdict = { kind: 'warn', text: 'すべてのカードを購入対象から外しています。' };
+        else verdict.text += ' 購入対象から外した ' + excluded + ' 種は金額に含みません。';
+    }
 
-    return { valid, cardsCount, split, shops, bestShop, plan, verdict };
+    return { valid, cardsCount, excluded, split, shops, bestShop, plan, verdict };
 }
 
 // バラ買いの結果を店ごとの購入リストに変換する
@@ -294,7 +307,8 @@ function priceSummaryRows(entries) {
             hits: e.data && e.data.total != null ? e.data.total : 0,
             status: e.error ? 'error' : !fill || fill.filled === 0 ? 'none' : fill.complete ? 'ok' : 'partial',
             filled: fill ? fill.filled : 0,
-            error: e.error
+            error: e.error,
+            excluded: !!e.excluded
         };
     });
 }
@@ -306,15 +320,17 @@ function priceTableText(rows, plan, sep) {
         return sep === ',' && /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
     };
     const statusLabel = (r) => ({ ok: '揃う', partial: r.filled + '/' + r.qty + '枚', none: '出品なし', error: 'エラー: ' + r.error }[r.status]);
-    const head = ['カード', '日本語名', '英語名', '枚数', '最安単価', '小計', '購入先', '言語', '状態', 'セット', '次点との差', '次点の店', 'ヒット件数', '状況'];
+    const head = ['カード', '日本語名', '英語名', '枚数', '最安単価', '小計', '購入先', '言語', '状態', 'セット', '次点との差', '次点の店', 'ヒット件数', '状況', '購入対象'];
     const lines = [head.join(sep)];
     for (const r of rows) {
         lines.push([
             r.name, r.nameJa, r.nameEn, r.qty, r.unit == null ? '' : r.unit, r.subtotal || '', r.shops.join('・'), r.lang, r.state, r.set,
-            r.runnerUp ? r.runnerUp.diff : '', r.runnerUp ? r.runnerUp.shop : '', r.hits, statusLabel(r)
+            r.runnerUp ? r.runnerUp.diff : '', r.runnerUp ? r.runnerUp.shop : '', r.hits, statusLabel(r), r.excluded ? '対象外' : '○'
         ].map(q).join(sep));
     }
-    lines.push(['合計（送料別）', '', '', rows.reduce((n, r) => n + r.qty, 0), '', plan.split.total, plan.plan.shopsUsed.length + '店', '', '', '', '', '', '', ''].map(q).join(sep));
+    // 合計は購入対象のカードだけ（外したカードの枚数も数えない）
+    const bought = rows.filter(r => !r.excluded);
+    lines.push(['合計（送料別）', '', '', bought.reduce((n, r) => n + r.qty, 0), '', plan.split.total, plan.plan.shopsUsed.length + '店', '', '', '', '', '', '', '', ''].map(q).join(sep));
     return lines.join('\n');
 }
 
