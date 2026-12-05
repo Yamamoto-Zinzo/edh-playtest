@@ -283,9 +283,47 @@
         </div>
     </div>
 
-    <!-- 3. 価格調査画面（WONDER のショップ価格サーチ。server.js の中継が必要） -->
+    <!-- 3. 価格調査画面（WONDER のショップ価格サーチ。手元の server.js か合言葉つきの中継（worker/）が必要） -->
     <div class="view-container" id="viewPrice">
         <div class="price-page">
+            <!-- 価格調査の接続先（手元の npm start か、合言葉つきの中継）の案内と、合言葉の入力欄 -->
+            <section class="panel local-notice" id="priceLocalNotice">
+                <details id="priceLocalHelp">
+                    <summary>価格調査が使える条件（手元か合言葉つきの中継）</summary>
+                    <p class="hint"><strong>価格調査（WONDER のショップ価格）は、手元の PC か合言葉つきの中継でだけ使えます。</strong>WONDER は API を公開しておらず、プログラムで検索した結果を不特定多数に提供するには管理者の事前承諾が必要なためです。手元や合言葉つきの中継では、それぞれの利用者が人の操作で 2 秒以上の間隔を空けて問い合わせる使い方にしています。</p>
+                    <p class="hint">接続先は下の切り替えで選べます。何も選んでいなければ、手元のサーバーがあればそれを、無ければ合言葉つきの中継を使います。公開サイトで使うときは、「価格を調べる」を押すと中継の合言葉を聞かれるので入力してください。一度入れればこのブラウザに保存され、次回からは聞かれません（下の「合言葉つきの中継を使う」から入れ直せます）。手元で動かすときの手順は次のとおりです。</p>
+                    <ol class="steps">
+                        <li>Node.js（18 以上）を入れる</li>
+                        <li>このツールを取得する: <code>git clone https://github.com/anatowa/edh-playtest.git</code>（または GitHub の「Code → Download ZIP」）</li>
+                        <li>そのフォルダで <code>npm start</code> を実行する</li>
+                        <li>ブラウザで <code>http://127.0.0.1:8765/index.html</code> を開き、この価格調査タブを使う</li>
+                    </ol>
+                    <p class="hint no-margin">公開サイトで作ったデッキは、そのまま公開サイトの価格調査タブで（合言葉つきの中継で）調べられます。手元で調べたい場合は、デッキがブラウザとサイトごとに別に保存されるため、デッキ構築画面の「デッキリストを .txt で保存」で書き出し、手元で読み込んでください。</p>
+                </details>
+                <!-- 接続先の切り替え。選んだ値は localStorage（edh_price_relay の mode）に保存する -->
+                <div class="via-row">
+                    <span class="via-label">接続先</span>
+                    <div class="segmented" id="priceViaToggle">
+                        <label><input type="radio" name="priceVia" value="local" onchange="setPriceMode(this.value)"><span>手元のサーバー</span></label>
+                        <label><input type="radio" name="priceVia" value="relay" onchange="setPriceMode(this.value)"><span>合言葉つきの中継</span></label>
+                    </div>
+                </div>
+                <p class="state" id="priceLocalState"></p>
+                <!-- 合言葉つきの中継（Cloudflare Workers）。URL と合言葉はこのブラウザの localStorage にだけ保存する -->
+                <details class="relay" id="priceRelayGroup">
+                    <summary>合言葉つきの中継を使う</summary>
+                    <p class="hint">手元で npm start していなくても、Cloudflare Workers に置いた合言葉つきの中継（<code>worker/README.md</code>）があれば WONDER を使えます。合言葉は中継を置いた人から聞いてください。保存先はこのブラウザだけです。</p>
+                    <label class="relay-field" id="priceRelayUrlField">中継サーバーの URL
+                        <!-- type="url" にするとブラウザの検証が閉じた details の中で送信を黙って止めるので、検証は JS 側で行う -->
+                        <input type="text" inputmode="url" id="priceRelayUrl" placeholder="https://edh-price-relay.xxxx.workers.dev" autocomplete="off" spellcheck="false">
+                    </label>
+                    <label class="relay-field">合言葉
+                        <input type="password" id="priceRelayToken" autocomplete="off">
+                    </label>
+                    <p class="hint no-margin" id="priceRelayState"></p>
+                </details>
+            </section>
+
             <form id="priceForm" class="panel search-panel">
                 <div class="search-grid">
                     <div class="col-input">
