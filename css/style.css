@@ -1203,6 +1203,7 @@ body.is-dragging .card-overlay { opacity: 0 !important; }
 #viewPrice .label-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 #viewPrice .label-row label { font-weight: 700; color: #fff; }
 #viewPrice .pill { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-strong); }
+#viewPrice .pill.over { background: var(--danger-soft); color: var(--danger); }
 #viewPrice textarea { resize: vertical; min-height: 200px; flex: 1 1 auto; }
 #viewPrice .hint { margin: 6px 0 10px; font-size: 12px; color: var(--muted); }
 #viewPrice .input-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }

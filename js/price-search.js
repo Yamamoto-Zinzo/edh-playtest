@@ -10,6 +10,7 @@ const PRICE_LANG_LABEL = {
 };
 const PRICE_STATE_ORDER = ['GM', 'MT', 'NM', 'EX', 'VG', 'GD', 'PR'];
 const PRICE_COMBO_SHOPS = 12; // 組み合わせ探索の候補ショップ数（2^12 = 4096 通り）
+const PRICE_MAX_CARDS = 120; // 一度に調べられるカードの種類数（100 枚のデッキと検討中の 20 枚を想定。WONDER への問い合わせはカード 1 種につき 1 回）
 
 function formatYen(n) {
     return Math.round(Number(n)).toLocaleString('ja-JP') + ' 円';
@@ -43,6 +44,12 @@ function parsePriceCardLines(text) {
         else merged.set(key, { name: r.name, qty: r.qty });
     }
     return [...merged.values()];
+}
+
+// 種類数が上限を超えていれば、その旨のメッセージを返す。収まっていれば ''
+function priceCardLimitError(reqs) {
+    if (reqs.length <= PRICE_MAX_CARDS) return '';
+    return '一度に調べられるのは ' + PRICE_MAX_CARDS + ' 種までです（いま ' + reqs.length + ' 種）。カードリストを減らしてください';
 }
 
 // クライアント側の追加フィルタ（FOIL / プレイド / 限定仕様）。価格の無い出品は除く

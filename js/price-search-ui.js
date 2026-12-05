@@ -873,6 +873,12 @@ async function runPriceSearch(opts) {
         status.classList.add('error');
         return;
     }
+    const limitError = priceCardLimitError(reqs);
+    if (limitError) {
+        status.textContent = limitError;
+        status.classList.add('error');
+        return;
+    }
     status.classList.remove('error');
     status.textContent = '';
     // 接続先の確認中（起動直後など）なら、終わるのを待つ
@@ -1085,6 +1091,7 @@ function updatePriceLineCount() {
     const reqs = parsePriceCardLines(priceEl('priceCards').value);
     const total = reqs.reduce((n, r) => n + r.qty, 0);
     priceEl('priceLineCount').textContent = reqs.length ? reqs.length + ' 種 / ' + total + ' 枚' : '0 種';
+    priceEl('priceLineCount').classList.toggle('over', reqs.length > PRICE_MAX_CARDS);
 }
 
 // デッキ構築画面のメインデッキ（統率者を含む）をカードリストに入れる

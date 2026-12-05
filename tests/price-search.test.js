@@ -6,8 +6,9 @@ const { loadApp } = require('./helpers/load-app');
 const app = loadApp(['core', 'price-search']);
 const {
     parsePriceCardLines, applyPriceFilters, fillCheapest, computePricePlan,
-    priceSummaryRows, priceTableText, priceStateRank, sortPriceOffers, priceShopHomeFrom, priceAgeText
-} = app('parsePriceCardLines', 'applyPriceFilters', 'fillCheapest', 'computePricePlan',
+    priceSummaryRows, priceTableText, priceStateRank, sortPriceOffers, priceShopHomeFrom, priceAgeText,
+    priceCardLimitError, PRICE_MAX_CARDS
+} = app('parsePriceCardLines', 'applyPriceFilters', 'fillCheapest', 'computePricePlan', 'priceCardLimitError', 'PRICE_MAX_CARDS',
     'priceSummaryRows', 'priceTableText', 'priceStateRank', 'sortPriceOffers', 'priceShopHomeFrom', 'priceAgeText');
 
 // 出品を短く書くための補助
@@ -36,6 +37,18 @@ test('入力の解釈: 枚数の書き方と # 行、同名の合算', () => {
         { name: 'Ponder', qty: 2 }
     ]);
     assert.deepEqual(plain(parsePriceCardLines('')), []);
+});
+
+test('priceCardLimitError: 120 種までは通し、超えたら種類数を添えて断る', () => {
+    assert.equal(PRICE_MAX_CARDS, 120);
+    // 末尾の数字は枚数と読まれるので、名前に空白と数字を続けない
+    const lines = n => Array.from({ length: n }, (_, i) => 'Card' + i).join('\n');
+    assert.equal(priceCardLimitError(parsePriceCardLines(lines(120))), '');
+    // 同じカードを何枚書いても 1 種なので、枚数ではなく種類で数える
+    assert.equal(priceCardLimitError(parsePriceCardLines('4 稲妻\n稲妻 x200')), '');
+    const err = priceCardLimitError(parsePriceCardLines(lines(121)));
+    assert.match(err, /120 種まで/);
+    assert.match(err, /121 種/);
 });
 
 test('絞り込み: FOIL・プレイド・限定仕様・価格なしを除く', () => {
